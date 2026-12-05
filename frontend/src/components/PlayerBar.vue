@@ -31,9 +31,16 @@ const { t } = useI18n()
 const s = computed(() => player.status)
 const showQueue = ref(false)
 const draggedQueueIdx = ref<number | null>(null)
+const dragOverQueueIdx = ref<number | null>(null)
 
 function onQueueDragStart(idx: number) {
   draggedQueueIdx.value = idx
+}
+
+function onQueueDragOver(idx: number) {
+  if (draggedQueueIdx.value !== null && draggedQueueIdx.value !== idx) {
+    dragOverQueueIdx.value = idx
+  }
 }
 
 function onQueueDrop(targetIdx: number) {
@@ -41,6 +48,12 @@ function onQueueDrop(targetIdx: number) {
     player.moveQueueItem(draggedQueueIdx.value, targetIdx)
   }
   draggedQueueIdx.value = null
+  dragOverQueueIdx.value = null
+}
+
+function onQueueDragEnd() {
+  draggedQueueIdx.value = null
+  dragOverQueueIdx.value = null
 }
 
 function formatTime(sec: number): string {
@@ -330,12 +343,17 @@ async function handleSaveTrack() {
             class="queue-item"
             :class="{
               'is-played': item.state === 'played',
-              'is-current': item.state === 'current'
+              'is-current': item.state === 'current',
+              'is-dragging': draggedQueueIdx === idx,
+              'drop-gap-top': dragOverQueueIdx === idx && draggedQueueIdx !== null && draggedQueueIdx > idx && item.state !== 'current',
+              'drop-gap-bottom': dragOverQueueIdx === idx && draggedQueueIdx !== null && draggedQueueIdx < idx && item.state !== 'current'
             }"
             :draggable="item.state !== 'current'"
             @dragstart="onQueueDragStart(idx)"
-            @dragover.prevent
+            @dragenter.prevent="onQueueDragOver(idx)"
+            @dragover.prevent="onQueueDragOver(idx)"
             @drop="onQueueDrop(idx)"
+            @dragend="onQueueDragEnd"
             @click="player.jumpToQueueIndex(item.playlistIndex)"
           >
             <span class="queue-drag-handle" v-if="item.state !== 'current'" @click.stop>
@@ -817,6 +835,20 @@ async function handleSaveTrack() {
 
 .queue-drag-handle:hover {
   color: var(--text2);
+}
+
+.queue-item.is-dragging {
+  opacity: 0.4;
+}
+
+.queue-item.drop-gap-top {
+  margin-top: 28px;
+  border-top: 2px solid var(--accent);
+}
+
+.queue-item.drop-gap-bottom {
+  margin-bottom: 28px;
+  border-bottom: 2px solid var(--accent);
 }
 
 .queue-idx {
