@@ -17,39 +17,19 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
-    name: Build & Release Posluchac
-    runs-on: windows-latest
+  prepare-release:
+    name: Prepare Release & Changelog
+    runs-on: ubuntu-latest
     outputs:
       should_release: ${{ steps.version_check.outputs.should_release }}
       tag: ${{ steps.version_check.outputs.tag }}
       release_url: ${{ steps.create_release.outputs.url }}
-    env:
-      CGO_ENABLED: 0
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: 'go.mod'
-          cache: true
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'npm'
-          cache-dependency-path: 'frontend/package-lock.json'
-
-      - name: Install Wails CLI
-        shell: pwsh
-        run: |
-          go install github.com/wailsapp/wails/v2/cmd/wails@latest
 
       - name: Determine Version & Release State
         id: version_check
@@ -101,39 +81,6 @@ jobs:
         if: steps.version_check.outputs.should_release == 'true'
         shell: pwsh
         run: ./scripts/check-versions.ps1
-
-      - name: Install Frontend Dependencies
-        if: steps.version_check.outputs.should_release == 'true'
-        working-directory: ./frontend
-        run: |
-          npm ci
-
-      - name: Build Frontend
-        if: steps.version_check.outputs.should_release == 'true'
-        working-directory: ./frontend
-        run: |
-          npm run build
-
-      - name: Build Application with Wails
-        if: steps.version_check.outputs.should_release == 'true'
-        run: |
-          wails build -s -platform windows/amd64 -tags disable_libutp
-
-      - name: Prepare Release Assets
-        if: steps.version_check.outputs.should_release == 'true'
-        shell: pwsh
-        run: |
-          $ver = "${{ steps.version_check.outputs.tag }}"
-          New-Item -ItemType Directory -Force -Path "dist-release"
-
-          # Standalone executable
-          Copy-Item "build/bin/Posluchac.exe" "dist-release/Posluchac.exe"
-          Copy-Item "build/bin/Posluchac.exe" "dist-release/Posluchac-windows-amd64.exe"
-
-          # Zip archive
-          Compress-Archive -Path "build/bin/Posluchac.exe" -DestinationPath "dist-release/Posluchac-windows-amd64-$ver.zip" -Force
-
-          Get-ChildItem "dist-release"
 
       - name: Tag Git Commit
         if: steps.version_check.outputs.should_release == 'true' && steps.version_check.outputs.is_new_tag == 'true'
@@ -230,6 +177,63 @@ jobs:
           body_path: release_notes.md
           draft: false
           prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build-windows:
+    name: Build Windows (Wails)
+    needs: prepare-release
+    if: needs.prepare-release.outputs.should_release == 'true'
+    runs-on: windows-latest
+    env:
+      CGO_ENABLED: 0
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      - name: Install Wails CLI
+        shell: pwsh
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+
+      - name: Install Frontend Dependencies
+        working-directory: ./frontend
+        run: npm ci
+
+      - name: Build Frontend
+        working-directory: ./frontend
+        run: npm run build
+
+      - name: Build Application with Wails
+        run: wails build -s -platform windows/amd64 -tags disable_libutp
+
+      - name: Prepare Windows Release Assets
+        shell: pwsh
+        run: |
+          $ver = "${{ needs.prepare-release.outputs.tag }}"
+          New-Item -ItemType Directory -Force -Path "dist-release"
+          Copy-Item "build/bin/Posluchac.exe" "dist-release/Posluchac.exe"
+          Copy-Item "build/bin/Posluchac.exe" "dist-release/Posluchac-windows-amd64.exe"
+          Compress-Archive -Path "build/bin/Posluchac.exe" -DestinationPath "dist-release/Posluchac-windows-amd64-$ver.zip" -Force
+          Get-ChildItem "dist-release"
+
+      - name: Upload Windows Assets to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
           files: |
             dist-release/Posluchac.exe
             dist-release/Posluchac-windows-amd64.exe
@@ -239,8 +243,8 @@ jobs:
 
   build-android:
     name: Build Android APKs
-    needs: build-and-release
-    if: needs.build-and-release.outputs.should_release == 'true'
+    needs: prepare-release
+    if: needs.prepare-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -292,7 +296,7 @@ jobs:
 
       - name: Prepare Android Release Assets
         run: |
-          TAG="${{ needs.build-and-release.outputs.tag }}"
+          TAG="${{ needs.prepare-release.outputs.tag }}"
           mkdir -p dist-android
           for apk in android/app/build/outputs/apk/release/*.apk; do
             name=$(basename "$apk")
@@ -308,23 +312,23 @@ jobs:
       - name: Upload Android APKs to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ needs.build-and-release.outputs.tag }}
+          tag_name: ${{ needs.prepare-release.outputs.tag }}
           files: dist-android/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   discord:
     name: Discord Notification
-    needs: [build-and-release, build-android]
-    if: always() && needs.build-and-release.outputs.should_release == 'true'
+    needs: [prepare-release, build-windows, build-android]
+    if: always() && needs.prepare-release.outputs.should_release == 'true'
     runs-on: ubuntu-latest
 
     steps:
       - name: Send Discord embed
         env:
           WEBHOOK_URL: ${{ secrets.WEBHOOK_URL || secrets.DISCORD_WEBHOOK }}
-          VERSION: ${{ needs.build-and-release.outputs.tag }}
-          RELEASE_URL: ${{ needs.build-and-release.outputs.release_url }}
+          VERSION: ${{ needs.prepare-release.outputs.tag }}
+          RELEASE_URL: ${{ needs.prepare-release.outputs.release_url }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -444,4 +448,3 @@ jobs:
             -X POST \
             -d "$JSON" \
             "$WEBHOOK_URL"
-
