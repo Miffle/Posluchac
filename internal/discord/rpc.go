@@ -169,8 +169,6 @@ func (c *Client) SetActivity(act TrackActivity) error {
 	state := act.Artist
 	if state == "" {
 		state = "Posluchac"
-	} else if act.Album != "" && act.Album != act.Title {
-		state = fmt.Sprintf("%s — %s", act.Artist, act.Album)
 	}
 
 	// Discord requires details and state to be at least 2 characters
