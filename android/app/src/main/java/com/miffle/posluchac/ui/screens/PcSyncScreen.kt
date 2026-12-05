@@ -1,5 +1,8 @@
 package com.miffle.posluchac.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -62,6 +66,15 @@ fun PcSyncScreen(vm: MainViewModel) {
     val syncMessage by vm.syncMessage.collectAsState()
     val syncProgress by vm.syncProgress.collectAsState()
     val queuedIds by vm.queuedTrackIds.collectAsState()
+    val customFolderUri by vm.customFolderUri.collectAsState()
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            vm.setCustomMusicFolder(uri)
+        }
+    }
 
     var subTab by rememberSaveable { mutableIntStateOf(0) } // 0: Playlists, 1: All PC tracks
     var query by rememberSaveable { mutableStateOf("") }
@@ -92,15 +105,26 @@ fun PcSyncScreen(vm: MainViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Синк с ПК (Wi-Fi)", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            IconButton(
-                onClick = {
-                    vm.loadPcPlaylists()
-                    vm.loadPcLibrary()
-                },
-                enabled = isConnected
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = AccentAmber)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Синк с ПК", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                val folderLabel = customFolderUri?.let {
+                    Uri.decode(it).substringAfterLast(':').ifBlank { it }
+                } ?: "Внутренняя память (выберите папку)"
+                Text("Папка: $folderLabel", color = TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Row {
+                IconButton(onClick = { folderPickerLauncher.launch(null) }) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = "Выбрать папку", tint = AccentAmber)
+                }
+                IconButton(
+                    onClick = {
+                        vm.loadPcPlaylists()
+                        vm.loadPcLibrary()
+                    },
+                    enabled = isConnected
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = AccentAmber)
+                }
             }
         }
 
