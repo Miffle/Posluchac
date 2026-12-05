@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { onMounted, onUnmounted } from 'vue'
+import { Trash2, HelpCircle, SlidersHorizontal, AlertTriangle, Bell, CheckCircle2, Info, X } from 'lucide-vue-next'
 import { useDialogStore } from '../store/dialog'
 
 const dialog = useDialogStore()
@@ -31,11 +32,12 @@ onUnmounted(() => {
       <div class="modal-header">
         <div class="modal-title-row">
           <span class="modal-icon" :class="{ danger: dialog.confirmData.danger }">
-            {{ dialog.confirmData.danger ? '🗑️' : '❓' }}
+            <Trash2 v-if="dialog.confirmData.danger" :size="18" :stroke-width="1.8" />
+            <HelpCircle v-else :size="18" :stroke-width="1.8" />
           </span>
           <h3>{{ dialog.confirmData.title }}</h3>
         </div>
-        <button class="close-btn" @click="dialog.handleConfirm(false)">✕</button>
+        <button class="close-btn" @click="dialog.handleConfirm(false)"><X :size="16" :stroke-width="2" /></button>
       </div>
 
       <div class="modal-body">
@@ -63,10 +65,10 @@ onUnmounted(() => {
     <div class="modal-card">
       <div class="modal-header">
         <div class="modal-title-row">
-          <span class="modal-icon">⚙️</span>
+          <span class="modal-icon"><SlidersHorizontal :size="18" :stroke-width="1.8" /></span>
           <h3>{{ dialog.choiceData.title }}</h3>
         </div>
-        <button class="close-btn" @click="dialog.handleChoice(null)">✕</button>
+        <button class="close-btn" @click="dialog.handleChoice(null)"><X :size="16" :stroke-width="2" /></button>
       </div>
 
       <div class="modal-body">
@@ -100,11 +102,14 @@ onUnmounted(() => {
       <div class="modal-header">
         <div class="modal-title-row">
           <span class="modal-icon" :class="dialog.alertData.type">
-            {{ dialog.alertData.type === 'error' ? '⚠️' : dialog.alertData.type === 'warning' ? '🔔' : dialog.alertData.type === 'success' ? '✅' : 'ℹ️' }}
+            <AlertTriangle v-if="dialog.alertData.type === 'error'" :size="18" :stroke-width="1.8" />
+            <Bell v-else-if="dialog.alertData.type === 'warning'" :size="18" :stroke-width="1.8" />
+            <CheckCircle2 v-else-if="dialog.alertData.type === 'success'" :size="18" :stroke-width="1.8" />
+            <Info v-else :size="18" :stroke-width="1.8" />
           </span>
           <h3>{{ dialog.alertData.title }}</h3>
         </div>
-        <button class="close-btn" @click="dialog.handleAlert">✕</button>
+        <button class="close-btn" @click="dialog.handleAlert"><X :size="16" :stroke-width="2" /></button>
       </div>
 
       <div class="modal-body">
@@ -166,10 +171,18 @@ onUnmounted(() => {
 }
 
 .modal-icon {
-  font-size: 18px;
+  display: flex;
+  align-items: center;
+  color: var(--accent);
 }
 .modal-icon.danger, .modal-icon.error {
-  filter: drop-shadow(0 0 6px rgba(231, 76, 60, 0.5));
+  color: var(--danger);
+}
+.modal-icon.warning {
+  color: var(--warning);
+}
+.modal-icon.success {
+  color: var(--success);
 }
 
 .modal-title-row h3 {
@@ -245,10 +258,10 @@ onUnmounted(() => {
 }
 .choice-btn.primary {
   color: var(--accent);
-  border-color: rgba(29, 185, 84, 0.3);
+  border-color: var(--accent-border);
 }
 .choice-btn.primary:hover {
-  background: rgba(29, 185, 84, 0.15);
+  background: var(--accent-soft);
   border-color: var(--accent);
 }
 
@@ -281,11 +294,10 @@ onUnmounted(() => {
 
 .btn-accent {
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
 }
 .btn-accent:hover {
-  background: #22d460;
-  transform: scale(1.02);
+  background: var(--accent-hover);
 }
 
 .btn-danger {

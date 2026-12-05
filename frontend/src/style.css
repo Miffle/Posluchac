@@ -1,5 +1,7 @@
-/* Global resets and fonts are handled in App.vue :root */
+/* Global layout & base resets */
 html, body, #app {
   height: 100%;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }

@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, watch } from 'vue'
+import { ListPlus, X, CheckCircle2, Music, Check, Plus } from 'lucide-vue-next'
 import { usePlaylistsStore, Playlist } from '../store/playlists'
 import { useI18n } from '../i18n'
 
@@ -62,75 +63,82 @@ async function handleToggle(p: Playlist) {
 
 <template>
   <Teleport to="body">
-  <div class="modal-backdrop" v-if="track" @click.self="emit('close')">
-    <div class="modal-card">
-      <div class="modal-header">
-        <div class="header-title">
-          <span class="icon">📋</span>
-          <h3>{{ t('playlists.addToPlaylistTitle') }}</h3>
-        </div>
-        <button class="close-btn" @click="emit('close')" :title="t('common.close')">✕</button>
-      </div>
-
-      <div class="track-summary">
-        <div class="summary-title">{{ track.title || track.fileName }}</div>
-        <div class="summary-artist" v-if="track.artist">{{ track.artist }}</div>
-      </div>
-
-      <!-- Quick create new playlist -->
-      <div class="create-row">
-        <input
-          v-model="newPlaylistName"
-          type="text"
-          :placeholder="t('playlists.quickCreatePlaceholder')"
-          @keyup.enter="handleCreateAndAdd"
-        />
-        <button
-          class="btn btn-accent btn-sm"
-          @click="handleCreateAndAdd"
-          :disabled="!newPlaylistName.trim()"
-        >
-          {{ t('playlists.quickCreateBtn') }}
-        </button>
-      </div>
-
-      <!-- Playlists list -->
-      <div class="playlists-list">
-        <div v-if="loadingIds" class="empty-hint">
-          {{ t('playlists.checkingPlaylists') }}
-        </div>
-
-        <div v-else-if="!playlistsStore.playlists.length" class="empty-hint">
-          {{ t('playlists.noPlaylistsYet') }}
-        </div>
-
-        <div
-          v-for="p in playlistsStore.playlists"
-          :key="p.id"
-          class="playlist-option"
-          :class="{ 'in-playlist': existingPlaylistIds.has(p.id) }"
-          @click="handleToggle(p)"
-        >
-          <div class="playlist-info">
-            <span class="pl-icon">{{ existingPlaylistIds.has(p.id) ? '✅' : '🎵' }}</span>
-            <span class="pl-name">{{ p.name }}</span>
+    <div class="modal-backdrop" v-if="track" @click.self="emit('close')">
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="header-title">
+            <ListPlus :size="17" :stroke-width="1.8" class="icon" />
+            <h3>{{ t('playlists.addToPlaylistTitle') }}</h3>
           </div>
-          <button
-            class="btn btn-sm action-badge-btn"
-            :class="existingPlaylistIds.has(p.id) ? 'btn-added' : 'btn-ghost add-btn'"
-          >
-            <span v-if="addingToId === p.id">...</span>
-            <span v-else-if="existingPlaylistIds.has(p.id)">✓ {{ t('playlists.inPlaylist') }}</span>
-            <span v-else>+ {{ t('playlists.add') }}</span>
+          <button class="close-btn" @click="emit('close')" :title="t('common.close')">
+            <X :size="16" :stroke-width="2" />
           </button>
         </div>
-      </div>
 
-      <div class="modal-footer">
-        <button class="btn btn-accent btn-sm" @click="emit('close')">{{ t('playlists.done') }}</button>
+        <div class="track-summary">
+          <div class="summary-title">{{ track.title || track.fileName }}</div>
+          <div class="summary-artist" v-if="track.artist">{{ track.artist }}</div>
+        </div>
+
+        <!-- Quick create new playlist -->
+        <div class="create-row">
+          <input
+            v-model="newPlaylistName"
+            type="text"
+            :placeholder="t('playlists.quickCreatePlaceholder')"
+            @keyup.enter="handleCreateAndAdd"
+          />
+          <button
+            class="btn btn-accent btn-sm"
+            @click="handleCreateAndAdd"
+            :disabled="!newPlaylistName.trim()"
+          >
+            {{ t('playlists.quickCreateBtn') }}
+          </button>
+        </div>
+
+        <!-- Playlists list -->
+        <div class="playlists-list">
+          <div v-if="loadingIds" class="empty-hint">
+            {{ t('playlists.checkingPlaylists') }}
+          </div>
+
+          <div v-else-if="!playlistsStore.playlists.length" class="empty-hint">
+            {{ t('playlists.noPlaylistsYet') }}
+          </div>
+
+          <div
+            v-for="p in playlistsStore.playlists"
+            :key="p.id"
+            class="playlist-option"
+            :class="{ 'in-playlist': existingPlaylistIds.has(p.id) }"
+            @click="handleToggle(p)"
+          >
+            <div class="playlist-info">
+              <CheckCircle2 v-if="existingPlaylistIds.has(p.id)" :size="16" :stroke-width="1.9" class="pl-icon is-checked" />
+              <Music v-else :size="16" :stroke-width="1.7" class="pl-icon" />
+              <span class="pl-name">{{ p.name }}</span>
+            </div>
+            <button
+              class="btn btn-sm action-badge-btn"
+              :class="existingPlaylistIds.has(p.id) ? 'btn-added' : 'btn-ghost add-btn'"
+            >
+              <span v-if="addingToId === p.id">...</span>
+              <span v-else-if="existingPlaylistIds.has(p.id)" class="badge-inner">
+                <Check :size="12" :stroke-width="2.4" /> {{ t('playlists.inPlaylist') }}
+              </span>
+              <span v-else class="badge-inner">
+                <Plus :size="12" :stroke-width="2.2" /> {{ t('playlists.add') }}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn btn-accent btn-sm" @click="emit('close')">{{ t('playlists.done') }}</button>
+        </div>
       </div>
     </div>
-  </div>
   </Teleport>
 </template>
 
@@ -178,13 +186,15 @@ async function handleToggle(p: Playlist) {
   align-items: center;
   gap: 8px;
 }
-.header-title .icon { font-size: 18px; }
+.header-title .icon { color: var(--accent); }
 .header-title h3 { font-size: 16px; font-weight: 700; }
 
 .close-btn {
-  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: var(--text2);
-  padding: 4px 8px;
+  padding: 4px;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.1s;
@@ -264,7 +274,8 @@ async function handleToggle(p: Playlist) {
   gap: 10px;
   min-width: 0;
 }
-.pl-icon { font-size: 16px; opacity: 0.8; }
+.pl-icon { color: var(--text3); flex-shrink: 0; }
+.pl-icon.is-checked { color: var(--accent); }
 .pl-name {
   font-size: 14px;
   font-weight: 500;
@@ -278,27 +289,32 @@ async function handleToggle(p: Playlist) {
   padding: 4px 10px;
   border-radius: 6px;
 }
+.badge-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 
 .add-btn {
   color: var(--accent);
-  background: rgba(29, 185, 84, 0.1);
+  background: var(--accent-soft);
 }
 .playlist-option:hover .add-btn {
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
 }
 
 .btn-added {
-  background: rgba(29, 185, 84, 0.18);
+  background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid rgba(29, 185, 84, 0.4);
+  border: 1px solid var(--accent-border);
   font-weight: 600;
   transition: all 0.15s;
 }
 .playlist-option:hover .btn-added {
-  background: rgba(220, 53, 69, 0.15);
-  color: #ff6b6b;
-  border-color: rgba(220, 53, 69, 0.4);
+  background: var(--danger-soft);
+  color: #f4b6b4;
+  border-color: rgba(217, 83, 79, 0.4);
 }
 
 .modal-footer {

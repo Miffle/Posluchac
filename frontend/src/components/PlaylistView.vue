@@ -1,5 +1,17 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted } from 'vue'
+import {
+  Download,
+  Upload,
+  ListMusic,
+  X,
+  Plus,
+  Tag,
+  Play,
+  Pause,
+  Loader2,
+  Check
+} from 'lucide-vue-next'
 import { GetLibrary, GetPlaylistTracks } from '../../wailsjs/go/main/App'
 import { usePlaylistsStore, Playlist, PlaylistTrack } from '../store/playlists'
 import { usePlayerStore } from '../store/player'
@@ -159,10 +171,13 @@ onMounted(async () => {
             :placeholder="t('playlists.namePlaceholder')"
             @keyup.enter="createPlaylist"
           />
-          <button class="btn btn-accent" @click="createPlaylist" :title="t('playlists.createBtn')">+</button>
+          <button class="btn btn-accent" @click="createPlaylist" :title="t('playlists.createBtn')">
+            <Plus :size="16" :stroke-width="2.2" />
+          </button>
         </div>
         <button class="btn btn-import-m3u" @click="playlistsStore.importM3U" :title="t('playlists.importBtn')">
-          📥 {{ t('playlists.importBtn') }}
+          <Upload :size="14" :stroke-width="1.8" />
+          <span>{{ t('playlists.importBtn') }}</span>
         </button>
 
         <div class="playlist-items">
@@ -173,9 +188,11 @@ onMounted(async () => {
             :class="{ active: playlistsStore.selected?.id === p.id }"
             @click="playlistsStore.select(p)"
           >
-            <span class="pl-icon">📋</span>
+            <ListMusic :size="15" :stroke-width="1.8" class="pl-icon" />
             <span class="pl-name">{{ p.name }}</span>
-            <button class="pl-delete" @click.stop="deletePlaylist(p.id)" :title="t('playlists.deletePlaylistBtn')">✕</button>
+            <button class="pl-delete" @click.stop="deletePlaylist(p.id)" :title="t('playlists.deletePlaylistBtn')">
+              <X :size="13" :stroke-width="2" />
+            </button>
           </div>
         </div>
       </div>
@@ -183,7 +200,7 @@ onMounted(async () => {
       <!-- Track list -->
       <div class="track-panel">
         <div v-if="!playlistsStore.selected" class="empty-state">
-          <div class="empty-icon">📋</div>
+          <div class="empty-icon"><ListMusic :size="36" :stroke-width="1.4" /></div>
           <p>{{ t('playlists.selectPlaylistHint') }}</p>
           <p class="empty-hint">{{ t('playlists.selectPlaylistSub') }}</p>
         </div>
@@ -196,15 +213,17 @@ onMounted(async () => {
             </div>
             <div class="header-actions">
               <button
-                class="btn btn-secondary btn-sm"
+                class="btn btn-ghost btn-sm"
                 @click="playlistsStore.exportM3U(playlistsStore.selected.id)"
                 :title="t('playlists.exportBtn')"
                 v-if="playlistsStore.tracks.length"
               >
-                💾 {{ t('playlists.exportBtn') }}
+                <Download :size="14" :stroke-width="1.8" />
+                <span>{{ t('playlists.exportBtn') }}</span>
               </button>
               <button class="btn btn-accent btn-sm" @click.stop="openAddTracksModal">
-                ➕ {{ t('playlists.addTracksBtn') }}
+                <Plus :size="14" :stroke-width="2" />
+                <span>{{ t('playlists.addTracksBtn') }}</span>
               </button>
             </div>
           </div>
@@ -212,7 +231,8 @@ onMounted(async () => {
           <div v-if="!playlistsStore.tracks.length" class="empty-state">
             <p class="empty-hint">{{ t('playlists.emptyPlaylist') }}</p>
             <button class="btn btn-accent btn-sm btn-empty-add" @click.stop="openAddTracksModal">
-              ➕ {{ t('playlists.addFromLibrary') }}
+              <Plus :size="14" :stroke-width="2" />
+              <span>{{ t('playlists.addFromLibrary') }}</span>
             </button>
           </div>
 
@@ -236,7 +256,7 @@ onMounted(async () => {
                   @click.stop="openEditMetadata(track)"
                   :title="t('library.editMetadata')"
                 >
-                  🏷️
+                  <Tag :size="14" :stroke-width="1.8" />
                 </button>
                 <button
                   class="play-btn"
@@ -244,14 +264,15 @@ onMounted(async () => {
                   @click.stop="handlePlayClick(track)"
                   :title="isTrackPlaying(track) ? t('common.pause') : t('common.play')"
                 >
-                  {{ isTrackPlaying(track) ? '⏸' : '▶' }}
+                  <Pause v-if="isTrackPlaying(track)" :size="12" :stroke-width="2" fill="currentColor" />
+                  <Play v-else :size="12" :stroke-width="2" fill="currentColor" />
                 </button>
                 <button
                   class="del-btn"
                   @click.stop="playlistsStore.removeTrack(playlistsStore.selected.id, track.id)"
                   :title="t('playlists.removeFromPlaylist')"
                 >
-                  ✕
+                  <X :size="14" :stroke-width="2" />
                 </button>
               </div>
             </div>
@@ -270,10 +291,12 @@ onMounted(async () => {
         <div class="modal-card">
           <div class="modal-header">
             <div class="header-title">
-              <span class="icon">➕</span>
+              <Plus :size="17" :stroke-width="2" class="icon" />
               <h3>{{ t('playlists.addTracksToPlaylist', { name: playlistsStore.selected.name }) }}</h3>
             </div>
-            <button class="close-btn" @click="showAddModal = false" :title="t('common.close')">✕</button>
+            <button class="close-btn" @click="showAddModal = false" :title="t('common.close')">
+              <X :size="16" :stroke-width="2" />
+            </button>
           </div>
 
           <div class="search-box">
@@ -286,8 +309,9 @@ onMounted(async () => {
           </div>
 
           <div class="modal-tracks-list">
-            <div v-if="isLoadingTracks" class="empty-hint">
-              ⏳ {{ t('common.loading') }}
+            <div v-if="isLoadingTracks" class="empty-hint loading-inline">
+              <Loader2 :size="15" :stroke-width="2" class="spin-icon" />
+              <span>{{ t('common.loading') }}</span>
             </div>
             <div v-else-if="!filteredLibraryTracks.length" class="empty-hint">
               {{ trackSearch ? t('playlists.noTracksFound') : t('playlists.noLibraryTracks') }}
@@ -309,7 +333,9 @@ onMounted(async () => {
                 @click="addTrackToPlaylist(libTrack)"
                 :disabled="addedTrackIds.has(libTrack.id)"
               >
-                {{ addedTrackIds.has(libTrack.id) ? '✓ ' + t('playlists.inPlaylist') : '+ ' + t('playlists.add') }}
+                <Check v-if="addedTrackIds.has(libTrack.id)" :size="13" :stroke-width="2.2" />
+                <Plus v-else :size="13" :stroke-width="2.2" />
+                <span>{{ addedTrackIds.has(libTrack.id) ? t('playlists.inPlaylist') : t('playlists.add') }}</span>
               </button>
             </div>
           </div>
@@ -332,15 +358,21 @@ onMounted(async () => {
 
 <style scoped>
 .playlist-view { display: flex; flex-direction: column; gap: 20px; height: 100%; position: relative; }
-.view-header-row { display: flex; align-items: center; justify-content: space-between; }
-h1 { font-size: 24px; font-weight: 700; }
+.view-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 
 .toast-pill {
   background: var(--accent);
-  color: #000;
-  padding: 6px 14px;
-  border-radius: 20px;
-  font-size: 13px;
+  color: var(--accent-text);
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
   font-weight: 600;
   animation: toast-in 0.2s ease-out;
 }
@@ -367,7 +399,7 @@ h1 { font-size: 24px; font-weight: 700; }
 .new-playlist { display: flex; gap: 8px; }
 .new-playlist input { flex: 1; }
 .new-playlist input:focus { border-color: var(--accent); outline: none; }
-.new-playlist .btn { padding: 8px 14px; font-size: 18px; line-height: 1; }
+.new-playlist .btn { padding: 8px 12px; }
 
 .btn-import-m3u {
   width: 100%;
@@ -398,7 +430,8 @@ h1 { font-size: 24px; font-weight: 700; }
 }
 .playlist-item:hover { background: var(--surface); }
 .playlist-item.active { background: var(--surface2); color: var(--accent); font-weight: 600; }
-.pl-icon { font-size: 14px; }
+.pl-icon { color: var(--text3); flex-shrink: 0; }
+.playlist-item.active .pl-icon { color: var(--accent); }
 .pl-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .pl-delete {
   opacity: 0; font-size: 12px; padding: 2px 6px; border-radius: 4px;
@@ -430,51 +463,65 @@ h1 { font-size: 24px; font-weight: 700; }
 .track-num { color: var(--text2); font-size: 13px; text-align: center; }
 .track-title { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .track-artist { font-size: 12px; color: var(--text2); margin-top: 1px; }
-.track-duration { color: var(--text2); font-size: 13px; text-align: right; }
-.track-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.track-duration { color: var(--text3); font-family: var(--font-mono); font-size: 12.5px; text-align: right; font-variant-numeric: tabular-nums; }
+.track-actions { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
 
 .play-btn {
   opacity: 0;
   width: 28px; height: 28px;
   border-radius: 50%;
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
   display: flex; align-items: center; justify-content: center;
-  font-size: 11px;
-  transition: all 0.1s;
+  transition: all 0.12s;
 }
 .play-btn.is-playing { opacity: 1 !important; }
 .track-row:hover .play-btn { opacity: 1; }
 .track-row.playing .play-btn { opacity: 1; }
-.play-btn:hover { transform: scale(1.05); }
+.play-btn:hover { transform: scale(1.06); }
 
 .edit-btn {
   opacity: 0;
-  font-size: 13px;
-  padding: 2px 6px;
-  border-radius: 4px;
+  padding: 5px;
+  border-radius: 5px;
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--text2);
-  transition: all 0.1s;
+  color: var(--text3);
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.12s;
 }
 .track-row:hover .edit-btn { opacity: 0.8; }
-.edit-btn:hover { opacity: 1 !important; color: var(--accent); background: var(--surface2); }
+.edit-btn:hover { opacity: 1 !important; color: var(--text); background: var(--surface2); }
 
 .del-btn {
-  opacity: 0; font-size: 13px; padding: 2px 6px; border-radius: 4px;
-  color: var(--text2); transition: all 0.1s;
+  opacity: 0; padding: 5px; border-radius: 5px;
+  color: var(--text3); display: flex; align-items: center; justify-content: center;
+  transition: all 0.12s;
 }
-.track-row:hover .del-btn { opacity: 0.6; }
-.del-btn:hover { opacity: 1 !important; color: var(--danger); background: var(--surface2); }
+.track-row:hover .del-btn { opacity: 0.7; }
+.del-btn:hover { opacity: 1 !important; color: var(--danger); background: var(--danger-soft); }
 
 .empty-state {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   height: 280px; gap: 8px; color: var(--text2); font-size: 14px;
 }
-.empty-icon { font-size: 40px; margin-bottom: 4px; }
-.empty-hint { font-size: 12px; color: var(--text2); }
+.empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--text3);
+  margin-bottom: 8px;
+}
+.empty-hint { font-size: 12.5px; color: var(--text3); }
+.loading-inline { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 20px; }
+.spin-icon { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* Inlined Modal Styles */
 .modal-backdrop {
@@ -580,7 +627,7 @@ h1 { font-size: 24px; font-weight: 700; }
 .modal-track-item .track-duration { font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; }
 
 .btn-added {
-  background: rgba(29, 185, 84, 0.15) !important;
+  background: var(--accent-soft) !important;
   color: var(--accent) !important;
   cursor: default !important;
 }

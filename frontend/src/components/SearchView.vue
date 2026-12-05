@@ -1,6 +1,28 @@
 <script lang="ts" setup>
 import { ref, computed, watch, onMounted, inject } from 'vue'
 import {
+  Link2,
+  Database,
+  Search as SearchIcon,
+  Disc3,
+  ArrowUp,
+  ArrowDown,
+  FolderOpen,
+  X,
+  RefreshCw,
+  Loader2,
+  Folder,
+  Image as ImageIcon,
+  Check,
+  ChevronRight,
+  ChevronDown,
+  Music,
+  FileText,
+  Play,
+  Download,
+  Plus
+} from 'lucide-vue-next'
+import {
   Search,
   AddSource,
   DeleteSource,
@@ -692,10 +714,10 @@ function formatBytes(bytes: number) {
 }
 
 function sourceLabel(source: string) {
-  if (source === 'piratebay') return '☠️ PirateBay'
-  if (source === '1337x') return '⚡ 1337x'
-  if (source === 'magnet') return '🔗 Magnet'
-  return `📦 ${source}`
+  if (source === 'piratebay') return 'PirateBay'
+  if (source === '1337x') return '1337x'
+  if (source === 'magnet') return 'Magnet'
+  return source
 }
 
 function sourceBadgeClass(source: string) {
@@ -711,13 +733,17 @@ function sourceBadgeClass(source: string) {
     <div class="view-header">
       <h1>{{ t('search.title') }}</h1>
       <div class="header-actions">
-        <button class="btn btn-ghost" @click="showMagnetInput = !showMagnetInput">🔗 Magnet</button>
+        <button class="btn btn-ghost" @click="showMagnetInput = !showMagnetInput">
+          <Link2 :size="15" :stroke-width="1.8" />
+          <span>Magnet</span>
+        </button>
         <button
           class="btn btn-accent"
           @click="openSourcesModal"
           :title="t('search.sourcesModalTitle')"
         >
-          📦 {{ t('search.sourcesBtn') }} ({{ sourcesList.length }})
+          <Database :size="15" :stroke-width="1.8" />
+          <span>{{ t('search.sourcesBtn') }} ({{ sourcesList.length }})</span>
         </button>
       </div>
     </div>
@@ -736,15 +762,20 @@ function sourceBadgeClass(source: string) {
 
     <!-- Search bar -->
     <div class="search-bar">
-      <input
-        v-model="query"
-        type="text"
-        :placeholder="t('search.placeholder')"
-        class="search-input"
-        @keyup.enter="doSearch"
-      />
+      <div class="search-input-wrap">
+        <SearchIcon :size="16" :stroke-width="1.8" class="search-input-icon" />
+        <input
+          v-model="query"
+          type="text"
+          :placeholder="t('search.placeholder')"
+          class="search-input"
+          @keyup.enter="doSearch"
+        />
+      </div>
       <button class="btn btn-accent search-btn" @click="doSearch" :disabled="loading">
-        {{ loading ? t('search.searching') : '🔍 ' + t('search.searchBtn') }}
+        <Loader2 v-if="loading" :size="15" :stroke-width="2" class="spin-icon" />
+        <SearchIcon v-else :size="15" :stroke-width="2" />
+        <span>{{ loading ? t('search.searching') : t('search.searchBtn') }}</span>
       </button>
     </div>
 
@@ -755,21 +786,22 @@ function sourceBadgeClass(source: string) {
         :class="{ active: activeFilter === 'all' }"
         @click="setFilter('all')"
       >
-        ✨ {{ t('search.filterAll') }}
+        {{ t('search.filterAll') }}
       </button>
       <button
         class="filter-pill pill-lossless"
         :class="{ active: activeFilter === 'lossless' }"
         @click="setFilter('lossless')"
       >
-        💎 {{ t('search.filterLossless') }}
+        <Disc3 :size="13" :stroke-width="1.8" />
+        <span>{{ t('search.filterLossless') }}</span>
       </button>
       <button
         class="filter-pill pill-mp3"
         :class="{ active: activeFilter === 'mp3_320' }"
         @click="setFilter('mp3_320')"
       >
-        ⚡ {{ t('search.filterMp3320') }}
+        <span>{{ t('search.filterMp3320') }}</span>
       </button>
     </div>
 
@@ -779,7 +811,7 @@ function sourceBadgeClass(source: string) {
     <div class="results" v-if="filteredResults.length">
       <div class="results-header">
         <div class="results-count">{{ t('search.resultsCount') }}: {{ filteredResults.length }}</div>
-        <div class="fts-indicator" title="SQLite FTS5 Full-Text Search">⚡ FTS5</div>
+        <div class="fts-indicator" title="SQLite FTS5 Full-Text Search">FTS5</div>
       </div>
       <div class="result-item" v-for="(r, i) in filteredResults" :key="i">
         <div class="result-main">
@@ -788,27 +820,32 @@ function sourceBadgeClass(source: string) {
             v-if="detectReleaseFormat(r.title) === 'lossless'"
             class="badge badge-format-lossless"
             @click.stop="setFilter('lossless')"
-            title="Фильтровать FLAC / Lossless"
-          >💎 FLAC</span>
+            title="FLAC / Lossless"
+          >FLAC</span>
           <span
             v-else-if="detectReleaseFormat(r.title) === 'mp3_320'"
             class="badge badge-format-mp3"
             @click.stop="setFilter('mp3_320')"
-            title="Фильтровать MP3 320"
-          >⚡ 320k</span>
+            title="MP3 320"
+          >320k</span>
           <div class="result-title" :title="r.title">{{ r.title }}</div>
         </div>
         <div class="result-meta">
           <span class="meta-item seeders" :title="t('search.seeders')">
-            <template v-if="r.seeders > 0">🌱 {{ r.seeders }}</template>
-            <template v-else-if="r.magnetUri && pendingScrapes.has(r.magnetUri)"><span class="seeders-pending" :title="t('search.seeders')">🌱 …</span></template>
-            <template v-else>🌱 0</template>
+            <ArrowUp :size="12" :stroke-width="2.2" />
+            <template v-if="r.seeders > 0">{{ r.seeders }}</template>
+            <template v-else-if="r.magnetUri && pendingScrapes.has(r.magnetUri)"><span class="seeders-pending">…</span></template>
+            <template v-else>0</template>
           </span>
-          <span class="meta-item leechers" :title="t('search.leechers')" v-if="r.leechers > 0">⬇ {{ r.leechers }}</span>
+          <span class="meta-item leechers" :title="t('search.leechers')" v-if="r.leechers > 0">
+            <ArrowDown :size="12" :stroke-width="2.2" />
+            {{ r.leechers }}
+          </span>
           <span class="meta-item size" :title="t('search.size')">{{ r.size }}</span>
         </div>
-        <button class="btn btn-accent btn-sm" @click="openFileSelector(r)">
-          📂 {{ t('search.chooseFilesBtn') }}
+        <button class="btn btn-ghost btn-sm" @click="openFileSelector(r)">
+          <FolderOpen :size="14" :stroke-width="1.8" />
+          <span>{{ t('search.chooseFilesBtn') }}</span>
         </button>
       </div>
     </div>
@@ -819,7 +856,7 @@ function sourceBadgeClass(source: string) {
     </div>
 
     <div class="empty-state" v-else-if="!loading">
-      <div class="empty-icon">🎵</div>
+      <div class="empty-icon"><SearchIcon :size="36" :stroke-width="1.4" /></div>
       <p>{{ t('search.emptyTitle') }}</p>
       <p class="empty-hint">{{ t('search.emptyHint') }}</p>
     </div>
@@ -830,12 +867,14 @@ function sourceBadgeClass(source: string) {
         <div class="modal sources-modal">
           <div class="modal-header">
             <div>
-              <h2>📦 {{ t('search.sourcesModalTitle') }}</h2>
+              <h2>{{ t('search.sourcesModalTitle') }}</h2>
               <p class="modal-hint">
                 {{ t('search.sourcesModalDesc') }}
               </p>
             </div>
-            <button class="close-btn" @click="showSourcesModal = false">✕</button>
+            <button class="close-btn" @click="showSourcesModal = false">
+              <X :size="17" :stroke-width="1.8" />
+            </button>
           </div>
 
           <!-- Add Source Input -->
@@ -848,7 +887,8 @@ function sourceBadgeClass(source: string) {
               @keyup.enter="addSourceHandler"
             />
             <button class="btn btn-accent" @click="addSourceHandler" :disabled="addingSource">
-              {{ addingSource ? t('search.addingSource') : '+ ' + t('search.addSourceBtn') }}
+              <Plus v-if="!addingSource" :size="15" :stroke-width="2" />
+              <span>{{ addingSource ? t('search.addingSource') : t('search.addSourceBtn') }}</span>
             </button>
           </div>
 
@@ -863,7 +903,8 @@ function sourceBadgeClass(source: string) {
                 @click="syncSourcesHandler"
                 :disabled="addingSource || sourcesList.length === 0"
               >
-                🔄 {{ t('search.syncAllBtn') }}
+                <RefreshCw :size="12" :stroke-width="1.8" />
+                <span>{{ t('search.syncAllBtn') }}</span>
               </button>
             </div>
 
@@ -883,7 +924,7 @@ function sourceBadgeClass(source: string) {
                 </div>
                 <div class="source-actions">
                   <button class="ctrl-btn-del" @click="removeSourceHandler(s.id)" :title="t('common.delete')">
-                    ✕
+                    <X :size="15" :stroke-width="1.8" />
                   </button>
                 </div>
               </div>
@@ -902,12 +943,14 @@ function sourceBadgeClass(source: string) {
               <h2>{{ t('search.filePickerTitle') }}</h2>
               <div class="torrent-name-preview" :title="pendingTitle">{{ pendingTitle }}</div>
             </div>
-            <button class="close-btn" @click="closeFilePicker">✕</button>
+            <button class="close-btn" @click="closeFilePicker">
+              <X :size="17" :stroke-width="1.8" />
+            </button>
           </div>
 
           <!-- Loading state -->
           <div class="file-modal-loading" v-if="loadingFiles">
-            <div class="spinner">⏳</div>
+            <Loader2 :size="34" :stroke-width="1.6" class="spin-icon accent-color" />
             <p>{{ t('search.filePickerLoading') }}</p>
             <p class="empty-hint">{{ t('search.filePickerLoadingHint') }}</p>
           </div>
@@ -957,7 +1000,7 @@ function sourceBadgeClass(source: string) {
                   </label>
 
                   <div class="folder-title-wrap">
-                    <span class="folder-icon">📁</span>
+                    <Folder :size="15" :stroke-width="1.8" class="folder-icon" />
                     <span class="folder-name" :title="group.displayName">{{ group.displayName }}</span>
                   </div>
 
@@ -968,7 +1011,8 @@ function sourceBadgeClass(source: string) {
                       class="cover-badge"
                       :title="t('search.coverAutoHint')"
                     >
-                      🖼️ {{ t('search.coverAutoLabel') }}
+                      <ImageIcon :size="11" :stroke-width="2" />
+                      <span>{{ t('search.coverAutoLabel') }}</span>
                     </span>
 
                     <span class="folder-count">{{ group.files.length }} {{ t('search.tracksInFolder') }}</span>
@@ -978,11 +1022,13 @@ function sourceBadgeClass(source: string) {
                       v-if="getFolderSelectedCount(group) > 0"
                       class="folder-selected-pill"
                     >
-                      ✓ {{ getFolderSelectedCount(group) }}/{{ group.files.length }}
+                      <Check :size="11" :stroke-width="2.4" />
+                      <span>{{ getFolderSelectedCount(group) }}/{{ group.files.length }}</span>
                     </span>
 
                     <span class="accordion-arrow">
-                      {{ collapsedFolders[group.key] ? '▶' : '▼' }}
+                      <ChevronRight v-if="collapsedFolders[group.key]" :size="14" :stroke-width="2" />
+                      <ChevronDown v-else :size="14" :stroke-width="2" />
                     </span>
                   </div>
                 </div>
@@ -1000,8 +1046,10 @@ function sourceBadgeClass(source: string) {
                     </label>
                     <div class="file-row-details">
                       <div class="file-row-name" :title="f.path">
-                        <span class="music-icon">{{ isAudio(f.name) ? '🎵' : (isCover(f.name) ? '🖼️' : '📄') }}</span>
-                        {{ f.name }}
+                        <Music v-if="isAudio(f.name)" :size="13" :stroke-width="1.8" class="music-icon" />
+                        <ImageIcon v-else-if="isCover(f.name)" :size="13" :stroke-width="1.8" class="music-icon" />
+                        <FileText v-else :size="13" :stroke-width="1.8" class="music-icon" />
+                        <span>{{ f.name }}</span>
                       </div>
                     </div>
                     <div class="file-row-size">{{ formatBytes(f.size) }}</div>
@@ -1013,8 +1061,9 @@ function sourceBadgeClass(source: string) {
                       @click="streamTrack(f)"
                       :title="t('search.listenDirectly')"
                     >
-                      <span v-if="streamingPath === f.path">⏳ {{ t('search.buffering') }}</span>
-                      <span v-else>▶ {{ t('search.listenBtn') }}</span>
+                      <Loader2 v-if="streamingPath === f.path" :size="12" :stroke-width="2" class="spin-icon" />
+                      <Play v-else :size="12" :stroke-width="2" fill="currentColor" />
+                      <span>{{ streamingPath === f.path ? t('search.buffering') : t('search.listenBtn') }}</span>
                     </button>
                   </div>
                 </div>
@@ -1030,7 +1079,10 @@ function sourceBadgeClass(source: string) {
               <div class="footer-stats">
                 <b>{{ t('search.selectedTracksCount') }}</b> {{ selectedCount }} {{ t('search.fromTotal') }} {{ totalAudioFilesCount }}
                 <span class="footer-size">({{ selectedSize }} {{ t('search.fromTotal') }} {{ totalFilesSize }})</span>
-                <span class="footer-cover-hint">🖼️ {{ t('search.coverAutoHint') }}</span>
+                <span class="footer-cover-hint">
+                  <ImageIcon :size="12" :stroke-width="1.8" />
+                  <span>{{ t('search.coverAutoHint') }}</span>
+                </span>
               </div>
               <div class="footer-actions">
                 <button class="btn btn-ghost" @click="closeFilePicker">{{ t('search.cancelBtn') }}</button>
@@ -1040,7 +1092,8 @@ function sourceBadgeClass(source: string) {
                   :disabled="selectedCount === 0"
                   @click="confirmDownloadSelected"
                 >
-                  ⬇ {{ t('search.downloadSelectedBtn') }} ({{ selectedCount }})
+                  <Download :size="14" :stroke-width="2" />
+                  <span>{{ t('search.downloadSelectedBtn') }} ({{ selectedCount }})</span>
                 </button>
               </div>
             </div>
@@ -1054,89 +1107,96 @@ function sourceBadgeClass(source: string) {
 <style scoped>
 .search-view { display: flex; flex-direction: column; gap: 20px; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; }
-.view-header h1 { font-size: 24px; font-weight: 700; }
-.header-actions { display: flex; gap: 10px; }
+.view-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.view-header h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.header-actions { display: flex; gap: 8px; }
 
 .magnet-row { display: flex; gap: 10px; }
 .magnet-input { flex: 1; }
 
-.search-bar { display: flex; gap: 12px; }
-.search-input { flex: 1; font-size: 15px; }
-.search-btn { padding: 9px 20px; font-size: 14px; }
+.search-bar { display: flex; gap: 10px; }
+.search-input-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+.search-input-icon {
+  position: absolute;
+  left: 13px;
+  color: var(--text3);
+  pointer-events: none;
+}
+.search-input { width: 100%; font-size: 14.5px; padding-left: 38px !important; }
+.search-btn { padding: 9px 18px; font-size: 13.5px; }
+
+.spin-icon { animation: spin 1s linear infinite; }
+.accent-color { color: var(--accent); }
+@keyframes spin { to { transform: rotate(360deg); } }
 
 /* Quick Format & Bitrate Filter Badges */
 .filter-badges-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .filter-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 20px;
-  font-size: 13px;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12.5px;
   font-weight: 500;
-  background: var(--bg3);
+  background: var(--bg2);
   border: 1px solid var(--border);
   color: var(--text2);
   cursor: pointer;
-  transition: all 0.18s ease;
+  transition: all 0.14s ease;
   user-select: none;
 }
 
 .filter-pill:hover {
   background: var(--surface);
   color: var(--text);
-  border-color: rgba(255, 255, 255, 0.2);
-  transform: translateY(-1px);
+  border-color: var(--border-strong);
 }
 
 .filter-pill.active {
-  background: rgba(var(--accent-rgb, 100, 108, 255), 0.16);
-  border-color: var(--accent);
-  color: #fff;
-  box-shadow: 0 0 12px rgba(100, 108, 255, 0.35);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
   font-weight: 600;
-}
-
-.filter-pill.pill-lossless.active {
-  background: rgba(168, 85, 247, 0.2);
-  border-color: #a855f7;
-  color: #d8b4fe;
-  box-shadow: 0 0 14px rgba(168, 85, 247, 0.4);
-}
-
-.filter-pill.pill-mp3.active {
-  background: rgba(245, 158, 11, 0.2);
-  border-color: #f59e0b;
-  color: #fde68a;
-  box-shadow: 0 0 14px rgba(245, 158, 11, 0.4);
 }
 
 .error-msg { color: var(--danger); font-size: 13px; }
 
-.results { display: flex; flex-direction: column; gap: 6px; }
+.results { display: flex; flex-direction: column; gap: 4px; }
 .results-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
 }
-.results-count { font-size: 13px; color: var(--text2); }
+.results-count { font-size: 12.5px; color: var(--text2); }
 
 .fts-indicator {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  font-weight: 600;
   padding: 2px 7px;
   border-radius: 4px;
-  background: rgba(33, 150, 243, 0.15);
-  color: #64b5f6;
-  border: 1px solid rgba(33, 150, 243, 0.3);
+  background: var(--bg2);
+  color: var(--text3);
+  border: 1px solid var(--border);
   letter-spacing: 0.5px;
 }
 
@@ -1145,51 +1205,66 @@ function sourceBadgeClass(source: string) {
   grid-template-columns: 1fr auto auto;
   align-items: center;
   gap: 16px;
-  padding: 12px 16px;
-  background: var(--bg3);
-  border-radius: 10px;
-  border: 1px solid transparent;
-  transition: border-color 0.12s, background 0.12s;
+  padding: 11px 14px;
+  background: var(--bg2);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  transition: border-color 0.14s ease, background 0.14s ease;
 }
-.result-item:hover { border-color: var(--accent); background: var(--surface); }
+.result-item:hover { border-color: var(--border-strong); background: var(--surface); }
 
-.result-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.result-title { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.result-main { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.result-title { font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.badge { font-size: 11px; padding: 2px 8px; border-radius: 4px; white-space: nowrap; flex-shrink: 0; font-weight: 600; }
-.badge-pb { background: #3a1a1a; color: #f44336; }
-.badge-x  { background: #1a1a3a; color: #2196f3; }
-.badge-magnet { background: #3a2a1a; color: #ff9800; border: 1px solid rgba(255, 152, 0, 0.3); }
-.badge-source { background: #1a3a2a; color: #2ecc71; border: 1px solid rgba(46, 204, 113, 0.3); }
+.badge {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  padding: 2px 7px;
+  border-radius: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.badge-pb { background: rgba(217, 83, 79, 0.14); color: #e68a87; border: 1px solid rgba(217, 83, 79, 0.25); }
+.badge-x  { background: rgba(110, 148, 196, 0.14); color: #90b4e0; border: 1px solid rgba(110, 148, 196, 0.25); }
+.badge-magnet { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+.badge-source { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); }
 
 .badge-format-lossless {
-  background: rgba(168, 85, 247, 0.18);
-  color: #c084fc;
-  border: 1px solid rgba(168, 85, 247, 0.35);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
   cursor: pointer;
-  transition: transform 0.12s, border-color 0.12s;
+  transition: background 0.12s;
 }
 .badge-format-lossless:hover {
-  transform: scale(1.05);
-  border-color: #c084fc;
+  background: var(--accent-soft-hover);
 }
 
 .badge-format-mp3 {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: var(--surface);
+  color: var(--text2);
+  border: 1px solid var(--border-strong);
   cursor: pointer;
-  transition: transform 0.12s, border-color 0.12s;
+  transition: background 0.12s;
 }
 .badge-format-mp3:hover {
-  transform: scale(1.05);
-  border-color: #fbbf24;
+  background: var(--surface2);
 }
 
-.result-meta { display: flex; gap: 12px; font-size: 13px; color: var(--text2); white-space: nowrap; }
-.seeders { color: #4caf50; font-weight: 600; }
+.result-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12.5px;
+  font-family: var(--font-mono);
+  color: var(--text2);
+  white-space: nowrap;
+}
+.meta-item { display: inline-flex; align-items: center; gap: 3px; }
+.seeders { color: var(--success); font-weight: 600; }
 .seeders-pending {
-  color: #4caf50;
+  color: var(--success);
   font-weight: 600;
   opacity: 0.5;
   animation: seeds-pulse 1.2s ease-in-out infinite;
@@ -1199,9 +1274,20 @@ function sourceBadgeClass(source: string) {
 .btn-sm { padding: 6px 14px; font-size: 13px; white-space: nowrap; }
 .btn-xs { padding: 4px 10px; font-size: 12px; }
 
-.empty-state { text-align: center; padding: 60px 0; color: var(--text2); }
-.empty-icon { font-size: 56px; margin-bottom: 16px; }
-.empty-hint { font-size: 13px; margin-top: 8px; color: var(--text2); opacity: 0.6; }
+.empty-state { text-align: center; padding: 64px 0; color: var(--text2); }
+.empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--text3);
+  margin-bottom: 16px;
+}
+.empty-hint { font-size: 13px; margin-top: 8px; color: var(--text3); }
 
 .empty-filtered-state {
   text-align: center;
@@ -1343,7 +1429,7 @@ function sourceBadgeClass(source: string) {
 }
 
 .folder-header.has-selected {
-  background: rgba(29, 185, 84, 0.1);
+  background: var(--accent-soft);
 }
 
 .folder-title-wrap {
@@ -1355,7 +1441,7 @@ function sourceBadgeClass(source: string) {
 }
 
 .folder-icon {
-  font-size: 16px;
+  color: var(--accent);
   flex-shrink: 0;
 }
 
@@ -1378,32 +1464,40 @@ function sourceBadgeClass(source: string) {
 }
 
 .cover-badge {
-  background: rgba(16, 185, 129, 0.18);
-  color: #34d399;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--success-soft);
+  color: var(--success);
   padding: 2px 7px;
-  border-radius: 10px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
 }
 
 .folder-count, .folder-size {
-  color: var(--text2);
+  color: var(--text3);
+  font-family: var(--font-mono);
   font-size: 11px;
 }
 
 .folder-selected-pill {
-  background: rgba(29, 185, 84, 0.2);
-  color: #1ed760;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--accent-soft);
+  color: var(--accent);
   padding: 2px 7px;
-  border-radius: 10px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
 }
 
 .accordion-arrow {
-  font-size: 10px;
-  color: var(--text2);
-  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text3);
+  padding: 2px;
 }
 
 .folder-tracks {
@@ -1422,17 +1516,17 @@ function sourceBadgeClass(source: string) {
   border-radius: 6px;
   transition: background 0.1s;
 }
-.file-select-row:hover { background: rgba(255, 255, 255, 0.05); }
-.file-select-row.selected { background: rgba(29, 185, 84, 0.09); }
+.file-select-row:hover { background: var(--surface); }
+.file-select-row.selected { background: var(--accent-soft); }
 .row-checkbox { display: flex; align-items: center; cursor: pointer; }
-.row-checkbox input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.row-checkbox input { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
 .file-row-details { min-width: 0; }
-.file-row-name { font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
-.music-icon { font-size: 12px; flex-shrink: 0; }
-.file-row-size { font-size: 12px; color: var(--text2); white-space: nowrap; }
+.file-row-name { font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 7px; }
+.music-icon { color: var(--text3); flex-shrink: 0; }
+.file-row-size { font-size: 11.5px; font-family: var(--font-mono); color: var(--text3); white-space: nowrap; }
 .stream-btn { color: var(--accent); }
 .stream-btn:hover { background: var(--surface2); }
-.stream-btn-loading { opacity: 0.8; color: #ffb74d !important; cursor: wait; }
+.stream-btn-loading { opacity: 0.8; color: var(--warning) !important; cursor: wait; }
 .empty-file-filter { text-align: center; padding: 40px; color: var(--text2); font-size: 13px; }
 
 .file-modal-footer {
@@ -1444,13 +1538,16 @@ function sourceBadgeClass(source: string) {
   flex-shrink: 0;
 }
 .footer-stats { font-size: 13px; color: var(--text); display: flex; align-items: center; gap: 6px; }
-.footer-size { color: var(--text2); }
+.footer-size { color: var(--text2); font-family: var(--font-mono); font-size: 12px; }
 .footer-cover-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
-  color: #34d399;
-  background: rgba(16, 185, 129, 0.12);
+  color: var(--success);
+  background: var(--success-soft);
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: 5px;
   margin-left: 8px;
 }
 .footer-actions { display: flex; gap: 10px; }

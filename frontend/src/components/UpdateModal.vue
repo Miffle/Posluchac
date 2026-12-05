@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { ArrowUpCircle, ArrowRight, X, AlertTriangle, Globe, RefreshCw } from 'lucide-vue-next'
 import { useUpdaterStore } from '../store/updater'
 import { useI18n } from '../i18n'
 
@@ -16,17 +17,19 @@ function formatSize(bytes: number): string {
   <div class="modal-backdrop" v-if="updater.showModal" @click.self="updater.showModal = false">
     <div class="update-modal">
       <div class="modal-header">
-        <div class="header-icon">🚀</div>
+        <div class="header-icon"><ArrowUpCircle :size="24" :stroke-width="1.8" /></div>
         <div class="header-text">
           <h3>{{ t('updater.title') }}</h3>
           <div class="version-badge-row">
             <span class="ver-curr">v{{ updater.currentVersion }}</span>
-            <span class="ver-arrow">➔</span>
+            <ArrowRight :size="13" :stroke-width="2" class="ver-arrow" />
             <span class="ver-new">v{{ updater.updateInfo?.latestVersion }}</span>
             <span class="pub-date" v-if="updater.updateInfo?.publishedAt">{{ t('updater.from') }} {{ updater.updateInfo.publishedAt }}</span>
           </div>
         </div>
-        <button class="close-btn" @click="updater.showModal = false" :disabled="updater.isUpdating">✕</button>
+        <button class="close-btn" @click="updater.showModal = false" :disabled="updater.isUpdating">
+          <X :size="16" :stroke-width="2" />
+        </button>
       </div>
 
       <div class="modal-body">
@@ -49,13 +52,15 @@ function formatSize(bytes: number): string {
         </div>
 
         <div class="alert-error" v-if="updater.error">
-          ⚠️ {{ updater.error }}
+          <AlertTriangle :size="15" :stroke-width="2" />
+          <span>{{ updater.error }}</span>
         </div>
       </div>
 
       <div class="modal-footer">
         <button class="btn btn-ghost" @click="updater.openRelease()" :disabled="updater.isUpdating">
-          🌐 {{ t('updater.githubPage') }}
+          <Globe :size="14" :stroke-width="1.8" />
+          <span>{{ t('updater.githubPage') }}</span>
         </button>
         <div class="footer-right">
           <button class="btn btn-ghost" @click="updater.showModal = false" :disabled="updater.isUpdating">
@@ -63,7 +68,10 @@ function formatSize(bytes: number): string {
           </button>
           <button class="btn btn-accent btn-update" @click="updater.apply()" :disabled="updater.isUpdating">
             <span v-if="updater.isUpdating">{{ t('updater.updating') }}</span>
-            <span v-else>🔄 {{ t('updater.updateNow') }}</span>
+            <span v-else class="btn-inner">
+              <RefreshCw :size="14" :stroke-width="2" />
+              <span>{{ t('updater.updateNow') }}</span>
+            </span>
           </button>
         </div>
       </div>
@@ -111,7 +119,9 @@ function formatSize(bytes: number): string {
 }
 
 .header-icon {
-  font-size: 28px;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
 }
 
 .header-text {
@@ -143,7 +153,8 @@ function formatSize(bytes: number): string {
 .ver-new {
   color: var(--accent);
   font-weight: 700;
-  background: rgba(29, 185, 84, 0.15);
+  font-family: var(--font-mono);
+  background: var(--accent-soft);
   padding: 2px 6px;
   border-radius: 4px;
 }
@@ -243,13 +254,17 @@ function formatSize(bytes: number): string {
 }
 
 .alert-error {
-  background: rgba(231, 76, 60, 0.15);
-  border: 1px solid var(--danger);
-  color: #ff8080;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--danger-soft);
+  border: 1px solid rgba(217, 83, 79, 0.4);
+  color: #f4b6b4;
   padding: 10px 14px;
   border-radius: 6px;
   font-size: 13px;
 }
+.btn-inner { display: inline-flex; align-items: center; gap: 6px; }
 
 .modal-footer {
   display: flex;

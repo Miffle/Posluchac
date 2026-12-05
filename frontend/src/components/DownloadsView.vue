@@ -1,5 +1,21 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, watch } from 'vue'
+import {
+  FolderOpen,
+  ArrowDownToLine,
+  Music,
+  Pause,
+  Play,
+  ChevronUp,
+  ChevronDown,
+  Folder,
+  X,
+  ArrowUp,
+  ArrowDown,
+  Users,
+  Check,
+  Trash2
+} from 'lucide-vue-next'
 import { useDownloadsStore } from '../store/downloads'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
@@ -78,22 +94,22 @@ function formatLimit(kbps: number) {
 }
 
 function stateColor(state: string) {
-  return { 
-    downloading: '#2196f3', 
-    seeding: '#4caf50', 
-    paused: '#ff9800', 
-    queued: '#9e9e9e',
-    metadata: '#b388ff'
-  }[state] ?? '#9e9e9e'
+  return {
+    downloading: 'var(--accent)',
+    seeding: 'var(--success)',
+    paused: 'var(--warning)',
+    queued: 'var(--text3)',
+    metadata: 'var(--text2)'
+  }[state] ?? 'var(--text3)'
 }
 
 function stateLabel(state: string) {
-  return { 
-    downloading: '⬇ ' + t('downloads.statusDownloading'), 
-    seeding: '🌱 ' + t('downloads.statusSeeding'), 
-    paused: '⏸ ' + t('downloads.statusPaused'), 
-    queued: '⏳ ' + t('downloads.statusQueued'),
-    metadata: '⏳ ' + t('downloads.statusMetadata')
+  return {
+    downloading: t('downloads.statusDownloading'),
+    seeding: t('downloads.statusSeeding'),
+    paused: t('downloads.statusPaused'),
+    queued: t('downloads.statusQueued'),
+    metadata: t('downloads.statusMetadata')
   }[state] ?? state
 }
 async function onAddFile(infoHash: string, file: any) {
@@ -134,16 +150,19 @@ async function onDeleteTorrent(d: any) {
       <div>
         <h1>{{ t('downloads.title') }}</h1>
         <div class="dl-path-hint" v-if="downloadDir" :title="downloadDir">
-          📁 {{ t('downloads.saveFolder') }} <code>{{ downloadDir }}</code>
+          <Folder :size="12" :stroke-width="1.8" />
+          <span>{{ t('downloads.saveFolder') }}</span>
+          <code>{{ downloadDir }}</code>
         </div>
       </div>
-      <button class="btn btn-accent" @click="openFolder">
-        📂 {{ t('downloads.openFolder') }}
+      <button class="btn btn-ghost" @click="openFolder">
+        <FolderOpen :size="15" :stroke-width="1.8" />
+        <span>{{ t('downloads.openFolder') }}</span>
       </button>
     </div>
 
     <div class="empty-state" v-if="!downloads.downloads.length">
-      <div class="empty-icon">⬇️</div>
+      <div class="empty-icon"><ArrowDownToLine :size="36" :stroke-width="1.4" /></div>
       <p>{{ t('downloads.emptyTitle') }}</p>
       <p class="empty-hint">{{ t('downloads.emptyHint') }}</p>
     </div>
@@ -154,10 +173,14 @@ async function onDeleteTorrent(d: any) {
           <div class="download-title-group">
             <div class="download-name" :title="d.name">{{ d.name }}</div>
             <div class="download-selected-track" v-if="d.selectedTrack" :title="d.selectedTrack">
-              🎵 {{ t('downloads.selectedTrack') }} <span class="track-highlight">{{ d.selectedTrack }}</span>
+              <Music :size="12" :stroke-width="1.8" />
+              <span>{{ t('downloads.selectedTrack') }}</span>
+              <span class="track-highlight">{{ d.selectedTrack }}</span>
             </div>
             <div class="download-selected-track" v-else-if="d.selectedCount && d.selectedCount > 1">
-              🎵 {{ t('downloads.selectedTracks') }} <span class="track-highlight">{{ d.selectedCount }}</span>
+              <Music :size="12" :stroke-width="1.8" />
+              <span>{{ t('downloads.selectedTracks') }}</span>
+              <span class="track-highlight">{{ d.selectedCount }}</span>
             </div>
           </div>
           <div class="download-actions">
@@ -167,7 +190,7 @@ async function onDeleteTorrent(d: any) {
               v-if="d.state === 'downloading' || d.state === 'seeding'"
               :title="d.state === 'seeding' ? t('downloads.stopSeeding') : t('downloads.pauseTorrent')"
             >
-              ⏸
+              <Pause :size="14" :stroke-width="2" />
             </button>
             <button
               class="ctrl"
@@ -175,13 +198,19 @@ async function onDeleteTorrent(d: any) {
               v-if="d.state === 'paused'"
               :title="d.percentDone >= 100 ? t('downloads.resumeSeeding') : t('downloads.resumeTorrent')"
             >
-              ▶
+              <Play :size="14" :stroke-width="2" fill="currentColor" />
             </button>
-            <button class="ctrl" @click="toggleExpand(d.infoHash)" :title="expanded[d.infoHash] ? t('downloads.collapseFiles') : t('downloads.showFiles')">
-              📂 {{ expanded[d.infoHash] ? '▲' : '▼' }}
+            <button class="ctrl ctrl-files" @click="toggleExpand(d.infoHash)" :title="expanded[d.infoHash] ? t('downloads.collapseFiles') : t('downloads.showFiles')">
+              <FolderOpen :size="14" :stroke-width="1.8" />
+              <ChevronUp v-if="expanded[d.infoHash]" :size="12" :stroke-width="2" />
+              <ChevronDown v-else :size="12" :stroke-width="2" />
             </button>
-            <button class="ctrl" @click="openFolder" :title="t('downloads.showInFolder')">📁</button>
-            <button class="ctrl danger" @click="onDeleteTorrent(d)" :title="t('downloads.deleteBtn')">✕</button>
+            <button class="ctrl" @click="openFolder" :title="t('downloads.showInFolder')">
+              <Folder :size="14" :stroke-width="1.8" />
+            </button>
+            <button class="ctrl danger" @click="onDeleteTorrent(d)" :title="t('downloads.deleteBtn')">
+              <X :size="14" :stroke-width="2" />
+            </button>
           </div>
         </div>
 
@@ -201,20 +230,20 @@ async function onDeleteTorrent(d: any) {
         <div class="download-meta">
           <span :style="{ color: stateColor(d.state) }" class="state-badge">{{ stateLabel(d.state) }}</span>
           <span v-if="d.state === 'metadata'" class="meta-hint">{{ t('downloads.metadataHint') }}</span>
-          <span v-else>{{ formatBytes(d.downloaded) }} / {{ formatBytes(d.total) }}</span>
+          <span v-else class="mono-meta">{{ formatBytes(d.downloaded) }} / {{ formatBytes(d.total) }}</span>
 
           <span
             v-if="d.state !== 'metadata'"
             class="swarm-meta"
             :title="d.state === 'seeding' && (d.leechers ?? 0) === 0 ? t('downloads.seedingIdleTooltip') : undefined"
           >
-            🌱 {{ d.seeders }} {{ t('downloads.seedersCount') }}
+            <ArrowUp :size="12" :stroke-width="2" /> {{ d.seeders }} {{ t('downloads.seedersCount') }}
             <span class="meta-sep">·</span>
-            👥 {{ d.leechers ?? 0 }} {{ t('downloads.leechersCount') }}
+            <Users :size="12" :stroke-width="1.8" /> {{ d.leechers ?? 0 }} {{ t('downloads.leechersCount') }}
           </span>
 
           <span v-if="d.downloadSpeed > 0" class="speed-dl">
-            ⬇ {{ formatBytes(d.downloadSpeed) }}/s
+            <ArrowDown :size="12" :stroke-width="2" /> {{ formatBytes(d.downloadSpeed) }}/s
             <span v-if="(d.downloadLimitKBps ?? 0) > 0" class="speed-limit-badge">
               [{{ t('downloads.maxLimit') }} {{ formatLimit(d.downloadLimitKBps ?? 0) }}]
             </span>
@@ -225,7 +254,7 @@ async function onDeleteTorrent(d: any) {
             :class="{ 'speed-idle': d.uploadSpeed === 0 && d.state === 'seeding' }"
             :title="d.state === 'seeding' && d.uploadSpeed === 0 ? t('downloads.seedingIdleTooltip') : undefined"
           >
-            ⬆ {{ formatBytes(d.uploadSpeed) }}/s<span v-if="d.state === 'seeding' && d.uploadSpeed === 0" class="idle-tag"> ({{ t('downloads.idle') }})</span>
+            <ArrowUp :size="12" :stroke-width="2" /> {{ formatBytes(d.uploadSpeed) }}/s<span v-if="d.state === 'seeding' && d.uploadSpeed === 0" class="idle-tag"> ({{ t('downloads.idle') }})</span>
             <span v-if="(d.uploadLimitKBps ?? 0) > 0" class="speed-limit-badge">
               [{{ t('downloads.maxLimit') }} {{ formatLimit(d.uploadLimitKBps ?? 0) }}]
             </span>
@@ -240,21 +269,27 @@ async function onDeleteTorrent(d: any) {
             :key="f.path"
             class="file-item"
           >
-            <span class="file-icon">🎵</span>
+            <Music :size="14" :stroke-width="1.7" class="file-icon" />
             <span class="file-name" :title="f.path">{{ f.name }}</span>
             <span class="file-size">{{ formatBytes(f.size) }}</span>
 
             <!-- Status Pill -->
             <div class="file-status-wrap">
-              <span v-if="f.isComplete" class="file-status complete">✓ {{ t('downloads.fileDownloaded') }}</span>
-              <span v-else-if="f.isSelected" class="file-status downloading">⬇ {{ (f.percentDone ?? 0).toFixed(0) }}%</span>
+              <span v-if="f.isComplete" class="file-status complete">
+                <Check :size="11" :stroke-width="2.4" /> {{ t('downloads.fileDownloaded') }}
+              </span>
+              <span v-else-if="f.isSelected" class="file-status downloading">
+                <ArrowDown :size="11" :stroke-width="2.2" /> {{ (f.percentDone ?? 0).toFixed(0) }}%
+              </span>
               <span v-else class="file-status not-downloaded">{{ t('downloads.fileNotDownloaded') }}</span>
             </div>
 
             <!-- Actions -->
             <div class="file-actions">
               <!-- Listen (streams or plays local file) -->
-              <button class="ctrl-mini" @click="player.play(d.infoHash, f.path)" :title="t('common.play')">▶</button>
+              <button class="ctrl-mini" @click="player.play(d.infoHash, f.path)" :title="t('common.play')">
+                <Play :size="12" :stroke-width="2" fill="currentColor" />
+              </button>
               
               <!-- Download if not yet complete/selected -->
               <button
@@ -263,7 +298,8 @@ async function onDeleteTorrent(d: any) {
                 @click="onAddFile(d.infoHash, f)"
                 :title="t('downloads.downloadThisTrack')"
               >
-                ⬇ {{ t('downloads.download') }}
+                <ArrowDownToLine :size="12" :stroke-width="2" />
+                <span>{{ t('downloads.download') }}</span>
               </button>
 
               <!-- In explorer -->
@@ -273,7 +309,7 @@ async function onDeleteTorrent(d: any) {
                 @click="openFile(d.infoHash, f.path)"
                 :title="t('downloads.showInFolder')"
               >
-                📁
+                <Folder :size="12" :stroke-width="1.8" />
               </button>
 
               <!-- Delete / Cancel -->
@@ -283,7 +319,7 @@ async function onDeleteTorrent(d: any) {
                 @click="onDeleteFile(d.infoHash, f)"
                 :title="t('common.delete')"
               >
-                🗑
+                <Trash2 :size="12" :stroke-width="1.8" />
               </button>
             </div>
           </div>
@@ -297,26 +333,53 @@ async function onDeleteTorrent(d: any) {
 .downloads-view { display: flex; flex-direction: column; gap: 20px; }
 
 .view-header {
-  display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
 }
-.view-header h1 { font-size: 24px; font-weight: 700; }
+.view-header h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 .dl-path-hint {
-  font-size: 12px; color: var(--text2); margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text2);
+  margin-top: 6px;
 }
 .dl-path-hint code {
-  color: var(--accent); background: var(--bg3); padding: 2px 6px; border-radius: 4px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  padding: 2px 6px;
+  border-radius: 4px;
 }
 
-.empty-state { text-align: center; padding: 60px 0; color: var(--text2); }
-.empty-icon { font-size: 52px; margin-bottom: 16px; }
-.empty-hint { font-size: 13px; margin-top: 6px; opacity: 0.6; }
+.empty-state { text-align: center; padding: 64px 0; color: var(--text2); }
+.empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--text3);
+  margin-bottom: 16px;
+}
+.empty-hint { font-size: 13px; margin-top: 6px; color: var(--text3); }
 
-.download-list { display: flex; flex-direction: column; gap: 12px; }
+.download-list { display: flex; flex-direction: column; gap: 10px; }
 
 .download-card {
-  background: var(--bg3);
+  background: var(--bg2);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 16px;
   display: flex; flex-direction: column; gap: 10px;
 }
@@ -325,104 +388,112 @@ async function onDeleteTorrent(d: any) {
 .download-title-group { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .download-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .download-selected-track {
-  font-size: 12px; color: var(--text2); display: flex; align-items: center; gap: 4px;
+  font-size: 12px; color: var(--text2); display: flex; align-items: center; gap: 5px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .track-highlight { color: var(--accent); font-weight: 500; }
-.download-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.download-actions { display: flex; gap: 4px; flex-shrink: 0; }
 
-.ctrl { font-size: 14px; padding: 4px 8px; border-radius: 6px; opacity: 0.7; transition: opacity 0.1s, background 0.1s; }
-.ctrl:hover { opacity: 1; background: var(--surface2); }
-.ctrl.danger:hover { background: var(--danger); color: #fff; }
+.ctrl {
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  padding: 5px 7px; border-radius: 6px; color: var(--text2);
+  transition: color 0.12s, background 0.12s;
+}
+.ctrl:hover { color: var(--text); background: var(--surface); }
+.ctrl.danger:hover { background: var(--danger-soft); color: var(--danger); }
 
 .progress-row { display: flex; align-items: center; gap: 10px; }
-.progress-bar { flex: 1; height: 6px; background: var(--surface2); border-radius: 3px; overflow: hidden; }
+.progress-bar { flex: 1; height: 5px; background: var(--surface2); border-radius: 3px; overflow: hidden; }
 .progress-fill { height: 100%; border-radius: 3px; transition: width 0.3s; }
-.pct { font-size: 13px; color: var(--text2); width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.pct { font-size: 12px; font-family: var(--font-mono); color: var(--text2); width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
 
-.download-meta { display: flex; gap: 16px; font-size: 13px; color: var(--text2); flex-wrap: wrap; }
+.download-meta { display: flex; align-items: center; gap: 16px; font-size: 12.5px; color: var(--text2); flex-wrap: wrap; }
+.mono-meta { font-family: var(--font-mono); font-size: 12px; }
 .state-badge { font-weight: 600; }
-.speed-dl { color: #2196f3; font-weight: 500; font-variant-numeric: tabular-nums; }
-.speed-ul { color: #4caf50; font-weight: 500; font-variant-numeric: tabular-nums; }
-.speed-ul.speed-idle { color: var(--text2); opacity: 0.8; }
+.speed-dl { display: inline-flex; align-items: center; gap: 3px; color: var(--accent); font-family: var(--font-mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.speed-ul { display: inline-flex; align-items: center; gap: 3px; color: var(--success); font-family: var(--font-mono); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.speed-ul.speed-idle { color: var(--text3); }
 .idle-tag { font-size: 11px; opacity: 0.75; margin-left: 2px; }
 .speed-limit-badge { font-size: 11px; opacity: 0.75; margin-left: 3px; color: var(--text2); }
-.swarm-meta { display: inline-flex; align-items: center; gap: 5px; }
+.swarm-meta { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font-mono); font-size: 12px; }
 .meta-sep { opacity: 0.4; margin: 0 1px; }
 
 /* File list */
-.file-list { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.file-list { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
 .loading { font-size: 13px; color: var(--text2); padding: 8px 0; }
 
 .file-item {
   display: grid;
   grid-template-columns: auto 1fr auto auto auto;
   align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
   transition: background 0.1s, border-color 0.1s;
 }
 .file-item:hover {
   background: var(--surface);
-  border-color: var(--border);
+  border-color: var(--border-strong);
 }
 
-.file-icon { font-size: 16px; }
+.file-icon { color: var(--text3); }
 .file-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.file-size { font-size: 12px; color: var(--text2); white-space: nowrap; }
+.file-size { font-size: 11.5px; font-family: var(--font-mono); color: var(--text3); white-space: nowrap; }
 
 .file-status-wrap { display: flex; align-items: center; }
 .file-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: 5px;
   white-space: nowrap;
 }
 .file-status.complete {
-  color: var(--accent);
-  background: rgba(29, 185, 84, 0.15);
+  color: var(--success);
+  background: var(--success-soft);
 }
 .file-status.downloading {
-  color: #2196f3;
-  background: rgba(33, 150, 243, 0.15);
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 .file-status.not-downloaded {
-  color: var(--text2);
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--text3);
+  background: var(--surface);
 }
 
-.file-actions { display: flex; gap: 6px; align-items: center; }
+.file-actions { display: flex; gap: 4px; align-items: center; }
 .ctrl-mini {
-  font-size: 12px; padding: 4px 10px; background: var(--surface2); border-radius: 6px;
-  cursor: pointer; border: none; color: var(--text);
-  transition: all 0.1s ease;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  font-size: 12px; padding: 5px 8px; background: var(--surface); border-radius: 5px;
+  cursor: pointer; border: 1px solid var(--border); color: var(--text2);
+  transition: all 0.12s ease;
 }
-.ctrl-mini:hover { background: var(--accent); color: #000; }
+.ctrl-mini:hover { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 
 .ctrl-mini.btn-add {
-  background: rgba(29, 185, 84, 0.15);
+  background: var(--accent-soft);
   color: var(--accent);
-  font-weight: 500;
+  border-color: var(--accent-border);
+  font-weight: 600;
 }
 .ctrl-mini.btn-add:hover {
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
 }
 
-.ctrl-mini.btn-del {
-  color: var(--text2);
-}
 .ctrl-mini.btn-del:hover {
   background: var(--danger);
+  border-color: var(--danger);
   color: #fff;
 }
 
 .progress-bar.is-metadata .progress-fill {
-  background: linear-gradient(90deg, #7c4dff 0%, #b388ff 50%, #7c4dff 100%) !important;
+  background: linear-gradient(90deg, var(--accent-dim) 0%, var(--accent) 50%, var(--accent-dim) 100%) !important;
   background-size: 200% 100% !important;
   animation: metadata-pulse 1.8s infinite linear;
 }
@@ -433,7 +504,7 @@ async function onDeleteTorrent(d: any) {
 }
 
 .meta-hint {
-  color: #b388ff;
+  color: var(--accent);
   font-style: italic;
 }
 </style>

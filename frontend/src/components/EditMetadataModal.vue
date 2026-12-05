@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { ref, computed, watch } from 'vue'
+import { Tag, X, FileAudio } from 'lucide-vue-next'
 import { UpdateTrackMetadata } from '../../wailsjs/go/main/App'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
@@ -75,15 +76,18 @@ async function handleSave() {
     <div class="modal-card">
       <div class="modal-header">
         <div class="header-title">
-          <span class="icon">🏷️</span>
+          <Tag :size="17" :stroke-width="1.8" class="icon" />
           <h3>{{ t('library.editMetadataTitle') }}</h3>
         </div>
-        <button class="close-btn" @click="emit('close')" :title="t('common.close')">✕</button>
+        <button class="close-btn" @click="emit('close')" :title="t('common.close')">
+          <X :size="16" :stroke-width="2" />
+        </button>
       </div>
 
       <div class="track-summary">
         <div class="summary-file" :title="track.filePath || track.fileName">
-          📄 {{ track.fileName }}
+          <FileAudio :size="14" :stroke-width="1.8" />
+          <span>{{ track.fileName }}</span>
         </div>
       </div>
 
@@ -225,7 +229,7 @@ async function handleSave() {
 }
 
 .header-title .icon {
-  font-size: 20px;
+  color: var(--accent);
 }
 
 .header-title h3 {
@@ -258,9 +262,12 @@ async function handleSave() {
 }
 
 .summary-file {
-  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
   color: var(--text2);
-  font-family: monospace;
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -373,7 +380,7 @@ async function handleSave() {
 
 .btn-accent {
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
 }
 
 .btn-accent:hover:not(:disabled) {

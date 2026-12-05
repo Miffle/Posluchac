@@ -1,5 +1,21 @@
 <script lang="ts" setup>
 import { onMounted, computed, ref, watch } from 'vue'
+import {
+  SlidersHorizontal,
+  Globe,
+  Folder,
+  FolderOpen,
+  Library,
+  RefreshCw,
+  Gauge,
+  ArrowDown,
+  ArrowUp,
+  Gamepad2,
+  Info,
+  ExternalLink,
+  Trash2,
+  Check
+} from 'lucide-vue-next'
 import { useSettingsStore, type Language, type LibraryFolder } from '../store/settings'
 import { useUpdaterStore } from '../store/updater'
 import { useDialogStore } from '../store/dialog'
@@ -125,9 +141,9 @@ async function applyCustomUl() {
   }
 }
 
-const languages = computed<{ id: Language; flag: string; name: string; nativeName: string }[]>(() => [
-  { id: 'ru', flag: '🇷🇺', name: t('settings.ru'), nativeName: t('settings.ruNative') },
-  { id: 'en', flag: '🇬🇧', name: t('settings.en'), nativeName: t('settings.enNative') },
+const languages = computed<{ id: Language; code: string; name: string; nativeName: string }[]>(() => [
+  { id: 'ru', code: 'RU', name: t('settings.ru'), nativeName: t('settings.ruNative') },
+  { id: 'en', code: 'EN', name: t('settings.en'), nativeName: t('settings.enNative') },
 ])
 
 function openGithub() {
@@ -139,7 +155,9 @@ function openGithub() {
   <div class="settings-view">
     <div class="settings-header">
       <div class="title-row">
-        <span class="settings-icon">⚙️</span>
+        <div class="settings-icon-box">
+          <SlidersHorizontal :size="20" :stroke-width="1.8" />
+        </div>
         <div>
           <h1 class="settings-title">{{ t('settings.title') }}</h1>
           <p class="settings-subtitle">{{ t('settings.subtitle') }}</p>
@@ -151,7 +169,7 @@ function openGithub() {
       <!-- 1. Language Section -->
       <section class="settings-card">
         <div class="card-header">
-          <div class="card-icon">🌐</div>
+          <div class="card-icon"><Globe :size="18" :stroke-width="1.8" /></div>
           <div>
             <h2 class="card-title">{{ t('settings.languageTitle') }}</h2>
             <p class="card-desc">{{ t('settings.languageDesc') }}</p>
@@ -166,15 +184,13 @@ function openGithub() {
             :class="{ active: settings.language === item.id }"
             @click="settings.setLanguage(item.id)"
           >
-            <div class="lang-flag">{{ item.flag }}</div>
+            <div class="lang-code-badge">{{ item.code }}</div>
             <div class="lang-info">
               <span class="lang-name">{{ item.name }}</span>
               <span class="lang-sub">{{ item.nativeName }}</span>
             </div>
             <div class="lang-check" v-if="settings.language === item.id">
-              <svg viewBox="0 0 24 24" class="check-svg">
-                <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="currentColor"/>
-              </svg>
+              <Check :size="16" :stroke-width="2.4" />
             </div>
           </div>
         </div>
@@ -183,7 +199,7 @@ function openGithub() {
       <!-- 2. Storage & Downloads Section -->
       <section class="settings-card">
         <div class="card-header">
-          <div class="card-icon">📁</div>
+          <div class="card-icon"><Folder :size="18" :stroke-width="1.8" /></div>
           <div>
             <h2 class="card-title">{{ t('settings.storageTitle') }}</h2>
             <p class="card-desc">{{ t('settings.storageDesc') }}</p>
@@ -192,7 +208,7 @@ function openGithub() {
 
         <div class="storage-row">
           <div class="path-display" :title="settings.downloadDir || t('common.loading')">
-            <span class="path-icon">📂</span>
+            <FolderOpen :size="15" :stroke-width="1.8" class="path-icon" />
             <span class="path-text">{{ settings.downloadDir || t('common.loading') }}</span>
           </div>
           <button class="action-btn" @click="settings.openFolder">
@@ -204,7 +220,7 @@ function openGithub() {
       <!-- 3. Library Folders Section -->
       <section class="settings-card">
         <div class="card-header">
-          <div class="card-icon">📚</div>
+          <div class="card-icon"><Library :size="18" :stroke-width="1.8" /></div>
           <div>
             <h2 class="card-title">{{ t('settings.foldersTitle') }}</h2>
             <p class="card-desc">{{ t('settings.foldersDesc') }}</p>
@@ -218,7 +234,7 @@ function openGithub() {
             class="folder-item"
           >
             <div class="folder-path-wrap">
-              <span class="folder-icon">📁</span>
+              <Folder :size="15" :stroke-width="1.8" class="folder-icon" />
               <span class="folder-path" :title="folder.path">{{ folder.path }}</span>
               <span v-if="folder.isDefault" class="folder-badge-default">{{ t('settings.defaultFolderBadge') }}</span>
             </div>
@@ -228,9 +244,7 @@ function openGithub() {
               :title="t('common.delete')"
               @click="confirmRemoveFolder(folder)"
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/>
-              </svg>
+              <Trash2 :size="15" :stroke-width="1.8" />
             </button>
           </div>
         </div>
@@ -244,7 +258,7 @@ function openGithub() {
             @click="handleRescan"
             :disabled="settings.isScanning"
           >
-            <span :class="['btn-icon', { spinning: settings.isScanning }]">🔄</span>
+            <RefreshCw :size="15" :stroke-width="1.8" :class="['btn-icon', { spinning: settings.isScanning }]" />
             <span>{{ settings.isScanning ? t('settings.rescanning') : t('settings.rescanBtn') }}</span>
           </button>
         </div>
@@ -257,7 +271,7 @@ function openGithub() {
       <!-- 4. BitTorrent Bandwidth Limits -->
       <section class="settings-card">
         <div class="card-header">
-          <div class="card-icon">⚡</div>
+          <div class="card-icon"><Gauge :size="18" :stroke-width="1.8" /></div>
           <div>
             <h2 class="card-title">{{ t('settings.bandwidthTitle') }}</h2>
             <p class="card-desc">{{ t('settings.bandwidthDesc') }}</p>
@@ -267,7 +281,10 @@ function openGithub() {
         <div class="limits-group">
           <!-- Download limit -->
           <div class="limit-row">
-            <span class="limit-label">⬇ {{ t('settings.downloadLimit') }}</span>
+            <span class="limit-label">
+              <ArrowDown :size="14" :stroke-width="2" />
+              <span>{{ t('settings.downloadLimit') }}</span>
+            </span>
             <div class="preset-pills">
               <button
                 v-for="p in dlPresets"
@@ -302,7 +319,10 @@ function openGithub() {
 
           <!-- Upload limit -->
           <div class="limit-row">
-            <span class="limit-label">⬆ {{ t('settings.uploadLimit') }}</span>
+            <span class="limit-label">
+              <ArrowUp :size="14" :stroke-width="2" />
+              <span>{{ t('settings.uploadLimit') }}</span>
+            </span>
             <div class="preset-pills">
               <button
                 v-for="p in ulPresets"
@@ -340,7 +360,7 @@ function openGithub() {
       <!-- 5. Discord Rich Presence Section -->
       <section class="settings-card">
         <div class="card-header">
-          <div class="card-icon">🎮</div>
+          <div class="card-icon"><Gamepad2 :size="18" :stroke-width="1.8" /></div>
           <div>
             <h2 class="card-title">{{ t('settings.discordTitle') }}</h2>
             <p class="card-desc">{{ t('settings.discordDesc') }}</p>
@@ -363,7 +383,7 @@ function openGithub() {
       <!-- 6. About Section -->
       <section class="settings-card">
         <div class="card-header">
-          <div class="card-icon">ℹ️</div>
+          <div class="card-icon"><Info :size="18" :stroke-width="1.8" /></div>
           <div>
             <h2 class="card-title">{{ t('settings.aboutTitle') }}</h2>
             <p class="card-desc">{{ t('settings.aboutDesc') }}</p>
@@ -387,12 +407,12 @@ function openGithub() {
             @click="updater.check(true)"
             :disabled="updater.isChecking"
           >
-            <span :class="['btn-icon', { spinning: updater.isChecking }]">🔄</span>
+            <RefreshCw :size="15" :stroke-width="1.8" :class="['btn-icon', { spinning: updater.isChecking }]" />
             <span>{{ updater.isChecking ? t('settings.checkingUpdate') : t('settings.checkUpdateBtn') }}</span>
           </button>
 
           <button class="secondary-btn" @click="openGithub">
-            <span class="btn-icon">🔗</span>
+            <ExternalLink :size="15" :stroke-width="1.8" />
             <span>{{ t('settings.githubRepo') }}</span>
           </button>
         </div>
@@ -427,19 +447,28 @@ function openGithub() {
   gap: 16px;
 }
 
-.settings-icon {
-  font-size: 34px;
+.settings-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .settings-title {
-  font-size: 26px;
+  font-size: 22px;
   font-weight: 700;
   color: var(--text);
-  letter-spacing: -0.3px;
+  letter-spacing: -0.02em;
 }
 
 .settings-subtitle {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--text2);
   margin-top: 2px;
 }
@@ -447,27 +476,27 @@ function openGithub() {
 .settings-content {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 18px;
 }
 
 .settings-card {
   background: var(--bg2);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 22px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  border-radius: 10px;
+  padding: 20px;
 }
 
 .card-header {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  margin-bottom: 18px;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
 .card-icon {
-  font-size: 22px;
-  line-height: 1;
+  color: var(--accent);
+  display: flex;
+  align-items: center;
   padding-top: 2px;
 }
 
@@ -510,13 +539,30 @@ function openGithub() {
 }
 
 .lang-card.active {
-  background: rgba(29, 185, 84, 0.08);
+  background: var(--accent-soft);
   border-color: var(--accent);
 }
 
-.lang-flag {
-  font-size: 28px;
-  line-height: 1;
+.lang-code-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lang-card.active .lang-code-badge {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 .lang-info {
@@ -588,23 +634,22 @@ function openGithub() {
 /* Buttons */
 .action-btn {
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
   border: none;
-  border-radius: 8px;
-  padding: 10px 18px;
-  font-size: 14px;
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  transition: all 0.15s ease;
+  transition: background 0.15s ease;
   flex-shrink: 0;
 }
 
 .action-btn:hover:not(:disabled) {
-  background: #22d460;
-  transform: translateY(-1px);
+  background: var(--accent-hover);
 }
 
 .action-btn:active:not(:disabled) {
@@ -666,11 +711,11 @@ function openGithub() {
 }
 
 .version-badge {
-  background: rgba(29, 185, 84, 0.15);
+  background: var(--accent-soft);
   color: var(--accent);
   padding: 2px 8px;
   border-radius: 4px;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-weight: 600;
 }
 
@@ -697,7 +742,7 @@ function openGithub() {
 .updater-status-box {
   margin-top: 14px;
   padding: 8px 12px;
-  background: rgba(29, 185, 84, 0.1);
+  background: var(--accent-soft);
   color: var(--accent);
   border-radius: 6px;
   font-size: 13px;
@@ -725,7 +770,10 @@ function openGithub() {
 }
 
 .limit-label {
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--text);
 }
@@ -844,10 +892,10 @@ function openGithub() {
 }
 
 .folder-badge-default {
-  background: rgba(29, 185, 84, 0.15);
+  background: var(--accent-soft);
   color: var(--accent);
-  border: 1px solid rgba(29, 185, 84, 0.3);
-  font-size: 11px;
+  border: 1px solid var(--accent-border);
+  font-size: 10.5px;
   font-weight: 600;
   padding: 2px 6px;
   border-radius: 4px;
@@ -884,7 +932,7 @@ function openGithub() {
 .rescan-status-box {
   margin-top: 14px;
   padding: 8px 12px;
-  background: rgba(29, 185, 84, 0.1);
+  background: var(--accent-soft);
   color: var(--accent);
   border-radius: 6px;
   font-size: 13px;

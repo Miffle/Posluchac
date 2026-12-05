@@ -1,8 +1,26 @@
 <script lang="ts" setup>
+import { computed } from 'vue'
+import {
+  Music,
+  Maximize2,
+  Loader2,
+  Check,
+  BookmarkPlus,
+  Shuffle,
+  SkipBack,
+  Play,
+  Pause,
+  SkipForward,
+  Repeat,
+  Repeat1,
+  VolumeX,
+  Volume1,
+  Volume2,
+  MicVocal
+} from 'lucide-vue-next'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
-import { computed } from 'vue'
 
 const player = usePlayerStore()
 const dialog = useDialogStore()
@@ -40,11 +58,10 @@ const repeatTooltip = computed(() => {
   return t('player.repeatOff')
 })
 
-const volumeIcon = computed(() => {
-  if (s.value.volume === 0) return '🔇'
-  if (s.value.volume < 0.4) return '🔈'
-  if (s.value.volume < 0.7) return '🔉'
-  return '🔊'
+const volumeLevel = computed(() => {
+  if (s.value.volume === 0) return 'mute'
+  if (s.value.volume < 0.5) return 'low'
+  return 'high'
 })
 
 const displayTitle = computed(() => {
@@ -122,18 +139,21 @@ async function handleSaveTrack() {
           alt="Cover"
           @error="($event.target as HTMLElement).style.display = 'none'"
         />
-        <div v-else class="track-icon">🎵</div>
+        <div v-else class="track-icon">
+          <Music :size="19" :stroke-width="1.6" />
+        </div>
 
         <div class="track-cover-overlay">
-          <span class="cover-expand-icon">⛶</span>
+          <Maximize2 :size="15" :stroke-width="2" class="cover-expand-icon" />
         </div>
       </div>
+
       <div class="track-meta">
         <div class="track-name" :title="displayTitle">{{ displayTitle }}</div>
         <div class="track-artist" v-if="displayArtist" :title="displayArtist">{{ displayArtist }}</div>
         <div class="track-sub" v-else>
-          <span v-if="s.state === 'playing'" class="state-indicator playing">▶ {{ t('common.play') }}</span>
-          <span v-else-if="s.state === 'paused'" class="state-indicator paused">⏸ {{ t('common.pause') }}</span>
+          <span v-if="s.state === 'playing'" class="state-indicator playing">{{ t('common.play') }}</span>
+          <span v-else-if="s.state === 'paused'" class="state-indicator paused">{{ t('common.pause') }}</span>
           <span v-else class="state-indicator stopped">{{ t('player.noTrack') }}</span>
         </div>
       </div>
@@ -151,23 +171,22 @@ async function handleSaveTrack() {
         @click="handleSaveTrack"
         :title="player.isCurrentSaved ? t('player.savedInLibrary') : (player.isSavingTrack ? t('player.savingTrack') : t('player.saveTrackBtn'))"
       >
-        <span v-if="player.isSavingTrack" class="btn-spinner">⏳</span>
-        <span v-else-if="player.isCurrentSaved" class="btn-check">✓</span>
-        <span v-else class="btn-save-icon">💾</span>
+        <Loader2 v-if="player.isSavingTrack" :size="15" :stroke-width="2" class="btn-spinner" />
+        <Check v-else-if="player.isCurrentSaved" :size="16" :stroke-width="2.2" />
+        <BookmarkPlus v-else :size="16" :stroke-width="1.8" />
       </button>
     </div>
 
     <!-- Controls + progress -->
     <div class="controls-wrap">
       <div class="controls">
-        <!-- Shuffle Button (left of controls) -->
         <button
-          class="ctrl-btn shuffle-btn"
+          class="ctrl-btn mode-btn"
           :class="{ active: player.isShuffled }"
           @click="player.toggleShuffle()"
           :title="player.isShuffled ? t('player.shuffleOn') : t('player.shuffleOff')"
         >
-          🔀
+          <Shuffle :size="15" :stroke-width="1.8" />
         </button>
 
         <button
@@ -176,22 +195,17 @@ async function handleSaveTrack() {
           :disabled="player.playlist.length === 0"
           :title="t('player.prevTrack')"
         >
-          ⏮
+          <SkipBack :size="17" :stroke-width="1.8" fill="currentColor" />
         </button>
 
-        <!-- Perfectly Centered Play/Pause Button -->
         <button
           class="ctrl-btn play-btn"
           @click="player.togglePause()"
           :disabled="player.playlist.length === 0 && !s.track"
           :title="s.state === 'playing' ? t('common.pause') : t('common.play')"
         >
-          <svg v-if="s.state === 'playing'" viewBox="0 0 24 24" class="play-svg">
-            <path fill="currentColor" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
-          </svg>
-          <svg v-else viewBox="0 0 24 24" class="play-svg play-triangle">
-            <path fill="currentColor" d="M8 5v14l11-7z"/>
-          </svg>
+          <Pause v-if="s.state === 'playing'" :size="17" :stroke-width="2" fill="currentColor" />
+          <Play v-else :size="17" :stroke-width="2" fill="currentColor" class="play-triangle" />
         </button>
 
         <button
@@ -200,21 +214,20 @@ async function handleSaveTrack() {
           :disabled="player.playlist.length === 0"
           :title="t('player.nextTrack')"
         >
-          ⏭
+          <SkipForward :size="17" :stroke-width="1.8" fill="currentColor" />
         </button>
 
-        <!-- Repeat Button (right of controls) -->
         <button
-          class="ctrl-btn repeat-btn"
-          :class="player.repeatMode"
+          class="ctrl-btn mode-btn"
+          :class="{ active: player.repeatMode !== 'off', 'is-one': player.repeatMode === 'one' }"
           @click="player.toggleRepeat()"
           :title="repeatTooltip"
         >
-          {{ player.repeatMode === 'one' ? '🔂' : '🔁' }}
+          <Repeat1 v-if="player.repeatMode === 'one'" :size="15" :stroke-width="1.9" />
+          <Repeat v-else :size="15" :stroke-width="1.8" />
         </button>
       </div>
 
-      <!-- Enhanced Progress Bar with Hover Expansion -->
       <div
         class="progress-container"
         @click="onSeekClick"
@@ -233,7 +246,15 @@ async function handleSaveTrack() {
     <!-- Volume & Fullscreen Button -->
     <div class="right-actions-wrap">
       <div class="volume-wrap">
-        <span class="volume-icon" @click="toggleMute" :title="s.volume === 0 ? t('player.unmute') : t('player.mute')">{{ volumeIcon }}</span>
+        <button
+          class="volume-btn"
+          @click="toggleMute"
+          :title="s.volume === 0 ? t('player.unmute') : t('player.mute')"
+        >
+          <VolumeX v-if="volumeLevel === 'mute'" :size="16" :stroke-width="1.8" />
+          <Volume1 v-else-if="volumeLevel === 'low'" :size="16" :stroke-width="1.8" />
+          <Volume2 v-else :size="16" :stroke-width="1.8" />
+        </button>
         <input
           type="range"
           min="0"
@@ -250,11 +271,11 @@ async function handleSaveTrack() {
       </div>
 
       <button
-        class="fs-toggle-btn lyrics-btn"
+        class="fs-toggle-btn"
         @click="player.openCoverFullscreen()"
         :title="t('player.lyrics')"
       >
-        <span>🎤</span>
+        <MicVocal :size="16" :stroke-width="1.8" />
       </button>
 
       <button
@@ -262,7 +283,7 @@ async function handleSaveTrack() {
         @click="player.openCoverFullscreen()"
         :title="t('player.expandCover')"
       >
-        <span>⛶</span>
+        <Maximize2 :size="15" :stroke-width="1.8" />
       </button>
     </div>
   </footer>
@@ -275,140 +296,179 @@ async function handleSaveTrack() {
   background: var(--bg2);
   border-top: 1px solid var(--border);
   display: grid;
-  grid-template-columns: 1fr 2.4fr 1fr;
+  grid-template-columns: 1fr 2.2fr 1fr;
   align-items: center;
-  padding: 0 24px;
+  padding: 0 22px;
   gap: 20px;
   height: var(--player-h);
 }
 
 /* Track info */
-.track-info { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.track-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
 .track-cover-box {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
   border-radius: 6px;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--surface);
+  border: 1px solid var(--border);
   flex-shrink: 0;
   position: relative;
   cursor: pointer;
-  transition: transform 0.15s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 0.16s ease, border-color 0.16s ease;
 }
+
 .track-cover-box:hover {
-  transform: scale(1.05);
+  transform: scale(1.03);
+  border-color: var(--border-strong);
 }
+
 .track-cover-overlay {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(19, 18, 16, 0.6);
   display: flex;
   align-items: center;
   justify-content: center;
   opacity: 0;
   transition: opacity 0.15s ease;
-  border-radius: 6px;
 }
+
 .track-cover-box:hover .track-cover-overlay {
   opacity: 1;
 }
+
 .cover-expand-icon {
-  color: #fff;
-  font-size: 16px;
-  transform: scale(0.9);
-  transition: transform 0.15s ease;
+  color: var(--text);
 }
-.track-cover-box:hover .cover-expand-icon {
-  transform: scale(1.1);
-}
+
 .track-cover-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.track-icon { font-size: 26px; }
-.track-meta { min-width: 0; }
-.track-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.track-artist { font-size: 12px; color: var(--text2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
-.track-sub  { font-size: 12px; color: var(--text2); margin-top: 2px; }
+
+.track-icon {
+  color: var(--text3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.track-meta {
+  min-width: 0;
+}
+
+.track-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-artist {
+  font-size: 12px;
+  color: var(--text2);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-sub {
+  font-size: 12px;
+  color: var(--text3);
+  margin-top: 2px;
+}
+
 .state-indicator.playing { color: var(--accent); }
-.state-indicator.paused { color: #ff9800; }
-.state-indicator.stopped { opacity: 0.5; }
+.state-indicator.paused { color: var(--warning); }
+.state-indicator.stopped { color: var(--text3); }
 
 /* Controls */
-.controls-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; max-width: 600px; margin: 0 auto; }
-.controls { display: flex; align-items: center; gap: 10px; }
-.ctrl-btn { font-size: 18px; opacity: 0.85; padding: 4px 8px; border-radius: 6px; transition: opacity 0.1s, background 0.1s; border: none; background: transparent; cursor: pointer; color: var(--text); }
-.ctrl-btn:hover:not(:disabled) { opacity: 1; background: var(--surface); }
-.ctrl-btn:disabled { opacity: 0.3; cursor: default; }
+.controls-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ctrl-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--text2);
+  transition: color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+}
+
+.ctrl-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface);
+}
+
+.ctrl-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
 
 .play-btn {
-  background: var(--accent); color: #000;
-  border-radius: 50%; width: 40px; height: 40px;
-  display: flex; align-items: center; justify-content: center;
-  padding: 0;
-  border: none;
-  cursor: pointer;
-  transition: transform 0.1s ease, background 0.15s ease;
+  background: var(--text);
+  color: var(--bg);
+  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  margin: 0 4px;
 }
+
 .play-btn:hover:not(:disabled) {
-  background: #22d460;
-  transform: scale(1.05);
+  background: var(--accent);
+  color: var(--accent-text);
+  transform: scale(1.04);
 }
+
 .play-btn:active:not(:disabled) {
   transform: scale(0.96);
 }
 
-.play-svg {
-  width: 18px;
-  height: 18px;
-  display: block;
-}
-/* Visual optical centering for the right-pointing triangle */
-.play-svg.play-triangle {
-  transform: translateX(1.5px);
+.play-triangle {
+  transform: translateX(1px);
 }
 
-.shuffle-btn {
-  font-size: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  padding: 4px 8px;
-  opacity: 0.35;
-  transition: all 0.15s ease;
-}
-.shuffle-btn.active {
-  opacity: 1;
-  color: var(--accent);
-  background: rgba(29, 185, 84, 0.18);
+.mode-btn {
+  color: var(--text3);
 }
 
-.repeat-btn {
-  font-size: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  padding: 4px 8px;
-  transition: all 0.15s ease;
+.mode-btn:hover:not(:disabled) {
+  color: var(--text2);
 }
-.repeat-btn.off {
-  opacity: 0.35;
-}
-.repeat-btn.all {
-  opacity: 1;
+
+.mode-btn.active {
   color: var(--accent);
-  background: rgba(29, 185, 84, 0.15);
-}
-.repeat-btn.one {
-  opacity: 1;
-  color: #22d460;
-  background: rgba(29, 185, 84, 0.25);
+  background: var(--accent-soft);
 }
 
 /* Progress Container and Bar */
@@ -417,10 +477,11 @@ async function handleSaveTrack() {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 0;
+  padding: 5px 0;
   cursor: pointer;
   user-select: none;
 }
+
 .progress-container.inactive {
   cursor: default;
   opacity: 0.4;
@@ -428,47 +489,48 @@ async function handleSaveTrack() {
 
 .time-label {
   font-size: 11px;
-  color: var(--text2);
-  min-width: 32px;
+  font-family: var(--font-mono);
+  color: var(--text3);
+  min-width: 36px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
 .progress-bar {
   flex: 1;
-  height: 5px;
+  height: 4px;
   background: var(--surface2);
-  border-radius: 4px;
+  border-radius: 2px;
   position: relative;
-  transition: height 0.15s ease;
+  transition: height 0.14s ease;
 }
 
 .progress-container:hover:not(.inactive) .progress-bar {
-  height: 9px;
+  height: 6px;
 }
 
 .progress-fill {
   height: 100%;
   background: var(--accent);
-  border-radius: 4px;
+  border-radius: 2px;
   position: relative;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.14s ease;
 }
 
 .progress-container:hover:not(.inactive) .progress-fill {
-  background: #22d460;
+  background: var(--accent-hover);
 }
 
 .progress-thumb {
   position: absolute;
-  right: -6px;
+  right: -5px;
   top: 50%;
   transform: translateY(-50%) scale(0);
-  width: 14px;
-  height: 14px;
-  background: #ffffff;
+  width: 11px;
+  height: 11px;
+  background: var(--text);
   border-radius: 50%;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
   transition: transform 0.12s ease;
   pointer-events: none;
 }
@@ -482,118 +544,111 @@ async function handleSaveTrack() {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 14px;
+  gap: 8px;
 }
+
 .fs-toggle-btn {
-  background: transparent;
-  border: none;
   color: var(--text2);
-  font-size: 19px;
-  cursor: pointer;
-  padding: 6px;
+  width: 32px;
+  height: 32px;
   border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.15s ease;
-  opacity: 0.8;
+  transition: color 0.14s ease, background 0.14s ease;
 }
+
 .fs-toggle-btn:hover {
   color: var(--accent);
   background: var(--surface);
-  opacity: 1;
-  transform: scale(1.1);
 }
-.volume-wrap { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
-.volume-icon { font-size: 18px; user-select: none; cursor: pointer; transition: transform 0.1s; }
-.volume-icon:hover { transform: scale(1.1); }
+
+.volume-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 4px;
+}
+
+.volume-btn {
+  color: var(--text2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 5px;
+  transition: color 0.14s ease;
+}
+
+.volume-btn:hover {
+  color: var(--text);
+}
+
 .volume-slider {
   -webkit-appearance: none;
   appearance: none;
-  width: 96px;
+  width: 88px;
   height: 4px;
   border-radius: 2px;
   outline: none;
   cursor: pointer;
-  transition: height 0.12s ease;
 }
-.volume-slider:hover {
-  height: 6px;
-}
+
 .volume-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 12px;
-  height: 12px;
-  background: #ffffff;
+  width: 11px;
+  height: 11px;
+  background: var(--text);
   border-radius: 50%;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   transition: transform 0.1s ease;
 }
+
 .volume-slider:hover::-webkit-slider-thumb {
   transform: scale(1.15);
 }
+
 .volume-slider::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  background: #ffffff;
+  width: 11px;
+  height: 11px;
+  background: var(--text);
   border: none;
   border-radius: 50%;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  transition: transform 0.1s ease;
-}
-.volume-slider:hover::-moz-range-thumb {
-  transform: scale(1.15);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
 }
 
 /* Save Streamed Track */
 .save-stream-btn {
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text2);
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  color: var(--text3);
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  margin-left: 6px;
-  transition: all 0.2s ease;
-  font-size: 14px;
+  margin-left: 4px;
+  transition: color 0.15s ease, background 0.15s ease;
   flex-shrink: 0;
 }
 
 .save-stream-btn.can-save:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface);
   color: var(--accent);
-  border-color: rgba(29, 185, 84, 0.35);
-  transform: scale(1.12);
 }
 
 .save-stream-btn.is-saved {
   color: var(--accent);
   cursor: default;
-  opacity: 0.9;
 }
 
 .save-stream-btn.is-saving {
   cursor: wait;
+  color: var(--text2);
 }
 
 .btn-spinner {
   animation: spin 1s linear infinite;
-  display: inline-block;
-  font-size: 13px;
-}
-
-.btn-check {
-  font-weight: 700;
-  font-size: 16px;
-}
-
-.btn-save-icon {
-  font-size: 15px;
 }
 
 @keyframes spin {

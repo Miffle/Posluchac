@@ -1,5 +1,22 @@
 <script lang="ts" setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import {
+  Disc3,
+  MicVocal,
+  X,
+  Music,
+  Loader2,
+  Check,
+  BookmarkPlus,
+  FileText,
+  Crosshair,
+  Shuffle,
+  Repeat,
+  Repeat1,
+  VolumeX,
+  Volume1,
+  Volume2
+} from 'lucide-vue-next'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
@@ -341,7 +358,7 @@ onUnmounted(() => {
       <!-- Top bar -->
       <header class="fs-top-bar">
         <div class="fs-brand">
-          <span class="fs-brand-icon">🌊</span>
+          <Disc3 :size="18" :stroke-width="1.8" class="fs-brand-icon" />
           <span class="fs-brand-text">{{ t('player.nowPlaying') }}</span>
         </div>
 
@@ -354,7 +371,7 @@ onUnmounted(() => {
             @click="showLyrics = !showLyrics"
             :title="t('player.toggleLyrics') + ' (L)'"
           >
-            <span class="fs-mic-icon">🎤</span>
+            <MicVocal :size="15" :stroke-width="1.8" />
             <span class="fs-lyrics-toggle-text">{{ t('player.lyrics') }}</span>
           </button>
 
@@ -364,7 +381,7 @@ onUnmounted(() => {
             @click="player.closeCoverFullscreen"
             :title="t('player.collapseCover')"
           >
-            <span class="fs-close-icon">✕</span>
+            <X :size="15" :stroke-width="2" />
             <span class="fs-close-hint">Esc</span>
           </button>
         </div>
@@ -383,7 +400,7 @@ onUnmounted(() => {
               @error="($event.target as HTMLElement).style.display = 'none'"
             />
             <div v-else class="fs-cover-placeholder">
-              <span class="fs-placeholder-icon">🎵</span>
+              <Music :size="56" :stroke-width="1.3" class="fs-placeholder-icon" />
               <span class="fs-placeholder-text">{{ t('player.noCover') }}</span>
             </div>
           </div>
@@ -407,9 +424,18 @@ onUnmounted(() => {
               @click="handleSaveTrack"
               :title="player.isCurrentSaved ? t('player.savedInLibrary') : (player.isSavingTrack ? t('player.savingTrack') : t('player.saveTrackBtn'))"
             >
-              <span v-if="player.isSavingTrack" class="btn-spinner">⏳ {{ t('player.savingTrack') }}</span>
-              <span v-else-if="player.isCurrentSaved" class="btn-check">✓ {{ t('player.savedInLibrary') }}</span>
-              <span v-else class="btn-save-content">💾 {{ t('player.saveTrackBtn') }}</span>
+              <span v-if="player.isSavingTrack" class="btn-save-content">
+                <Loader2 :size="14" :stroke-width="2" class="spin-icon" />
+                {{ t('player.savingTrack') }}
+              </span>
+              <span v-else-if="player.isCurrentSaved" class="btn-save-content">
+                <Check :size="14" :stroke-width="2.2" />
+                {{ t('player.savedInLibrary') }}
+              </span>
+              <span v-else class="btn-save-content">
+                <BookmarkPlus :size="14" :stroke-width="1.8" />
+                {{ t('player.saveTrackBtn') }}
+              </span>
             </button>
           </div>
         </div>
@@ -434,7 +460,7 @@ onUnmounted(() => {
 
             <!-- Instrumental State -->
             <div v-else-if="lyricsData?.instrumental" class="fs-lyrics-state fs-lyrics-instrumental">
-              <div class="fs-instrumental-disc">🎷</div>
+              <Disc3 :size="44" :stroke-width="1.3" class="fs-instrumental-disc" />
               <div class="fs-state-title">{{ t('player.lyricsInstrumental') }}</div>
               <div class="fs-state-sub">Наслаждайтесь чистым звучанием музыки</div>
             </div>
@@ -470,7 +496,7 @@ onUnmounted(() => {
 
             <!-- Empty / Not Found State -->
             <div v-else class="fs-lyrics-state fs-lyrics-empty">
-              <div class="fs-empty-icon">📜</div>
+              <FileText :size="38" :stroke-width="1.3" class="fs-empty-icon" />
               <div class="fs-state-title">{{ t('player.lyricsNotFound') }}</div>
               <button class="fs-retry-btn" @click="fetchLyrics(true)">
                 {{ t('player.retryLyrics') }}
@@ -485,7 +511,7 @@ onUnmounted(() => {
               class="fs-resync-btn"
               @click="resetToCurrentLine"
             >
-              <span>🎯</span>
+              <Crosshair :size="14" :stroke-width="2" />
               <span>{{ t('player.syncLyrics') }}</span>
             </button>
           </Transition>
@@ -519,7 +545,7 @@ onUnmounted(() => {
               @click="player.toggleShuffle"
               :title="player.isShuffled ? t('player.shuffleOn') : t('player.shuffleOff')"
             >
-              🔀
+              <Shuffle :size="18" :stroke-width="1.8" />
             </button>
 
             <!-- Prev -->
@@ -568,21 +594,23 @@ onUnmounted(() => {
               @click="player.toggleRepeat"
               :title="player.repeatMode === 'one' ? t('player.repeatOne') : (player.repeatMode === 'all' ? t('player.repeatAll') : t('player.repeatOff'))"
             >
-              <span v-if="player.repeatMode === 'one'">🔂</span>
-              <span v-else>🔁</span>
+              <Repeat1 v-if="player.repeatMode === 'one'" :size="18" :stroke-width="1.9" />
+              <Repeat v-else :size="18" :stroke-width="1.8" />
             </button>
           </div>
 
           <!-- Volume Control (Right) -->
           <div class="fs-controls-side fs-side-right">
             <div class="fs-volume-wrap">
-              <span
+              <button
                 class="fs-volume-icon"
                 @click="toggleMute"
                 :title="s.volume === 0 ? t('player.unmute') : t('player.mute')"
               >
-                {{ volumeIcon }}
-              </span>
+                <VolumeX v-if="s.volume === 0" :size="17" :stroke-width="1.8" />
+                <Volume1 v-else-if="s.volume < 0.5" :size="17" :stroke-width="1.8" />
+                <Volume2 v-else :size="17" :stroke-width="1.8" />
+              </button>
               <input
                 type="range"
                 min="0"
@@ -689,10 +717,9 @@ onUnmounted(() => {
 }
 
 .fs-lyrics-toggle-btn.active {
-  background: rgba(29, 185, 84, 0.22);
-  border-color: rgba(29, 185, 84, 0.5);
-  color: #fff;
-  box-shadow: 0 0 16px rgba(29, 185, 84, 0.25);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
 }
 
 .fs-close-btn {
@@ -924,11 +951,11 @@ onUnmounted(() => {
 
 .fs-lyric-line.is-active {
   opacity: 1;
-  color: #ffffff;
+  color: var(--text);
   font-weight: 700;
-  transform: scale(1.08);
+  transform: scale(1.06);
   transform-origin: left center;
-  text-shadow: 0 0 24px rgba(255, 255, 255, 0.5), 0 0 45px rgba(29, 185, 84, 0.45);
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.65);
 }
 
 .fs-lyric-line:hover {
@@ -1040,24 +1067,24 @@ onUnmounted(() => {
   left: 50%;
   transform: translateX(-50%);
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
   border: none;
-  padding: 9px 20px;
-  border-radius: 26px;
+  padding: 8px 18px;
+  border-radius: 24px;
   font-size: 13px;
   font-weight: 700;
   display: flex;
   align-items: center;
-  gap: 8px;
-  box-shadow: 0 8px 24px rgba(29, 185, 84, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  gap: 7px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   cursor: pointer;
   z-index: 25;
   transition: transform 0.15s ease, background 0.15s ease;
 }
 
 .fs-resync-btn:hover {
-  background: #22d460;
-  transform: translateX(-50%) scale(1.06);
+  background: var(--accent-hover);
+  transform: translateX(-50%) scale(1.04);
 }
 
 /* Controls Section (Bottom) */
@@ -1257,28 +1284,28 @@ onUnmounted(() => {
 .fs-repeat-btn.active {
   color: var(--accent);
   opacity: 1;
-  background: rgba(29, 185, 84, 0.18);
+  background: var(--accent-soft);
 }
 
 .fs-play-btn {
-  width: 58px;
-  height: 58px;
+  width: 54px;
+  height: 54px;
   border-radius: 50%;
-  background: var(--accent);
-  color: #000;
+  background: var(--text);
+  color: var(--bg);
   border: none;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 24px rgba(29, 185, 84, 0.4);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   transition: all 0.15s ease;
 }
 
 .fs-play-btn:hover:not(:disabled) {
-  background: #22d460;
-  transform: scale(1.08);
-  box-shadow: 0 10px 30px rgba(29, 185, 84, 0.6);
+  background: var(--accent);
+  color: var(--accent-text);
+  transform: scale(1.06);
 }
 
 .fs-play-btn:active:not(:disabled) {
@@ -1364,16 +1391,15 @@ onUnmounted(() => {
 }
 
 .fs-save-stream-btn.can-save:hover {
-  background: rgba(29, 185, 84, 0.22);
-  border-color: var(--accent);
-  color: #ffffff;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(29, 185, 84, 0.25);
 }
 
 .fs-save-stream-btn.is-saved {
-  background: rgba(29, 185, 84, 0.15);
-  border-color: rgba(29, 185, 84, 0.4);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
   color: var(--accent);
   cursor: default;
 }
@@ -1386,5 +1412,13 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.spin-icon {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
 }
 </style>
