@@ -155,10 +155,12 @@ struct SearchView: View {
                 .foregroundColor(PosluchacColors.textPrimary)
                 .submitLabel(.search)
                 .onSubmit {
+                    hideKeyboard()
                     Task { await vm.performSearch() }
                 }
             Button {
                 Haptics.click()
+                hideKeyboard()
                 Task { await vm.performSearch() }
             } label: {
                 Text("Найти")

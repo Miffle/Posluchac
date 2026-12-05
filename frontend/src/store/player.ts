@@ -148,7 +148,7 @@ export const usePlayerStore = defineStore('player', () => {
         status.value = {
           ...s,
           track: s.track || status.value.track,
-          volume: status.value.volume
+          volume: typeof s.volume === 'number' ? s.volume : status.value.volume
         }
 
         if (trackChanged) {

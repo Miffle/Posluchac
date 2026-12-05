@@ -12,6 +12,7 @@ struct PosluchacApp: App {
         if #available(iOS 15.0, *) {
             UITabBar.appearance().scrollEdgeAppearance = tabAppearance
         }
+        UIScrollView.appearance().keyboardDismissMode = .interactive
     }
 
     var body: some Scene {
