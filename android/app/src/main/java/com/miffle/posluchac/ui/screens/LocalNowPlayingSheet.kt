@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +70,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
+import com.miffle.posluchac.ui.Haptics
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
 import com.miffle.posluchac.ui.theme.AccentText
@@ -114,6 +116,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
 
     val track = playerState.currentTrack ?: return
     val isFav = library.tracks.find { it.id == track.id }?.isFavourite ?: track.isFavourite
+    val context = LocalContext.current
 
     var draggingPosMs by remember { mutableStateOf<Float?>(null) }
     var showLyrics by remember { mutableStateOf(false) }
@@ -177,7 +180,10 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Свернуть", tint = TextPrimary, modifier = Modifier.size(30.dp))
             }
             Text("Сейчас играет", color = TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = { vm.toggleFavourite(track.id) }) {
+            IconButton(onClick = {
+                Haptics.favourite(context, !isFav)
+                vm.toggleFavourite(track.id)
+            }) {
                 Icon(
                     imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = "Избранное",
@@ -338,11 +344,11 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                         tint = if (playerState.shuffleEnabled) AccentAmber else TextSecondary
                     )
                 }
-                IconButton(onClick = { vm.localPlayer.previous() }) {
+                IconButton(onClick = { Haptics.click(context); vm.localPlayer.previous() }) {
                     Icon(Icons.Default.SkipPrevious, contentDescription = "Prev", tint = TextPrimary, modifier = Modifier.size(36.dp))
                 }
                 IconButton(
-                    onClick = { vm.localPlayer.togglePlayPause() },
+                    onClick = { Haptics.click(context); vm.localPlayer.togglePlayPause() },
                     modifier = Modifier
                         .size(64.dp)
                         .clip(CircleShape)
@@ -355,7 +361,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                         modifier = Modifier.size(34.dp)
                     )
                 }
-                IconButton(onClick = { vm.localPlayer.next() }) {
+                IconButton(onClick = { Haptics.click(context); vm.localPlayer.next() }) {
                     Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(36.dp))
                 }
                 IconButton(onClick = { vm.localPlayer.cycleRepeatMode() }) {

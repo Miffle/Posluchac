@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.miffle.posluchac.data.LocalTrack
+import com.miffle.posluchac.ui.Haptics
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
 import com.miffle.posluchac.ui.theme.AccentText
@@ -102,9 +103,21 @@ fun LibraryScreen(vm: MainViewModel) {
 
     val enqueueWithToast: (LocalTrack) -> Unit = { track ->
         val added = vm.addToLocalQueue(track)
+        Haptics.queue(context, added)
         Toast.makeText(
             context,
             if (added) "Добавлено в очередь" else "Трек уже в очереди",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    val toggleFavWithFeedback: (LocalTrack) -> Unit = { track ->
+        val willBeFav = !track.isFavourite
+        Haptics.favourite(context, willBeFav)
+        vm.toggleFavourite(track.id)
+        Toast.makeText(
+            context,
+            if (willBeFav) "Добавлено в избранное" else "Убрано из избранного",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -225,7 +238,7 @@ fun LibraryScreen(vm: MainViewModel) {
                             vm.playLocalTracks(filteredTracks, idx)
                         }
                     },
-                    onToggleFav = { vm.toggleFavourite(it.id) },
+                    onToggleFav = { toggleFavWithFeedback(it) },
                     onAddToQueue = enqueueWithToast,
                     onEditTags = { editingTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it },
@@ -320,7 +333,7 @@ fun LibraryScreen(vm: MainViewModel) {
                                             vm.playLocalTracks(albumTracks, idx)
                                         }
                                     },
-                                    onToggleFav = { vm.toggleFavourite(track.id) },
+                                    onToggleFav = { toggleFavWithFeedback(track) },
                                     onAddToQueue = { enqueueWithToast(track) },
                                     onEditTags = { editingTrack = track },
                                     onAddToPlaylist = { addToPlaylistTrack = track }
@@ -344,7 +357,7 @@ fun LibraryScreen(vm: MainViewModel) {
                             vm.playLocalTracks(favouriteTracks, idx)
                         }
                     },
-                    onToggleFav = { vm.toggleFavourite(it.id) },
+                    onToggleFav = { toggleFavWithFeedback(it) },
                     onAddToQueue = enqueueWithToast,
                     onEditTags = { editingTrack = it },
                     onAddToPlaylist = { addToPlaylistTrack = it },
@@ -667,10 +680,12 @@ private fun TrackItemCard(
                         Text("В очередь", color = AccentAmber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 } else if (dir == SwipeToDismissBoxValue.EndToStart) {
+                    val label = if (track.isFavourite) "Убрать из избранного" else "В избранное"
+                    val favIcon = if (track.isFavourite) Icons.Default.FavoriteBorder else Icons.Default.Favorite
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("В избранное", color = DangerRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(label, color = DangerRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Default.Favorite, contentDescription = null, tint = DangerRed)
+                        Icon(favIcon, contentDescription = null, tint = DangerRed)
                     }
                 }
             }

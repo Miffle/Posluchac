@@ -50,12 +50,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.miffle.posluchac.data.LanClient
+import com.miffle.posluchac.ui.Haptics
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
 import com.miffle.posluchac.ui.theme.AccentText
@@ -82,6 +84,7 @@ fun RemoteScreen(vm: MainViewModel) {
     var showLyrics by remember { mutableStateOf(false) }
     var draggingSeek by remember { mutableStateOf<Float?>(null) }
     var draggingVolume by remember { mutableStateOf<Float?>(null) }
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -275,12 +278,12 @@ fun RemoteScreen(vm: MainViewModel) {
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { vm.remoteAction("prev") }) {
+                        IconButton(onClick = { Haptics.click(context); vm.remoteAction("prev") }) {
                             Icon(Icons.Default.SkipPrevious, contentDescription = "Prev", tint = TextPrimary, modifier = Modifier.size(36.dp))
                         }
                         Spacer(Modifier.width(20.dp))
                         IconButton(
-                            onClick = { vm.remoteAction("playpause") },
+                            onClick = { Haptics.click(context); vm.remoteAction("playpause") },
                             modifier = Modifier
                                 .size(62.dp)
                                 .clip(CircleShape)
@@ -294,7 +297,7 @@ fun RemoteScreen(vm: MainViewModel) {
                             )
                         }
                         Spacer(Modifier.width(20.dp))
-                        IconButton(onClick = { vm.remoteAction("next") }) {
+                        IconButton(onClick = { Haptics.click(context); vm.remoteAction("next") }) {
                             Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(36.dp))
                         }
                     }
