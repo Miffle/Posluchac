@@ -11,6 +11,7 @@ import {
   ArrowDown,
   ArrowUp,
   Gamepad2,
+  Smartphone,
   Info,
   ExternalLink,
   Trash2,
@@ -54,8 +55,16 @@ onMounted(async () => {
   await settings.loadSpeedLimits()
   await settings.loadLibraryFolders()
   await settings.loadDiscordRPC()
+  await settings.loadLANInfo()
   syncCustomInputs()
 })
+
+async function handleToggleLAN(enabled: boolean) {
+  const err = await settings.setLANEnabled(enabled)
+  if (err) {
+    dialog.toast(err, 'error')
+  }
+}
 
 async function handleAddFolder() {
   const added = await settings.addFolderDialog()
@@ -377,6 +386,56 @@ function openGithub() {
             />
             <span class="slider round"></span>
           </label>
+        </div>
+      </section>
+
+      <!-- 6. LAN Remote & Sync Section -->
+      <section class="settings-card">
+        <div class="card-header">
+          <div class="card-icon"><Smartphone :size="18" :stroke-width="1.8" /></div>
+          <div>
+            <h2 class="card-title">{{ t('settings.lanTitle') }}</h2>
+            <p class="card-desc">{{ t('settings.lanDesc') }}</p>
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <span class="toggle-label">{{ t('settings.lanToggle') }}</span>
+          <label class="switch">
+            <input
+              type="checkbox"
+              :checked="settings.lanInfo.enabled"
+              @change="handleToggleLAN(($event.target as HTMLInputElement).checked)"
+            />
+            <span class="slider round"></span>
+          </label>
+        </div>
+
+        <div v-if="settings.lanInfo.enabled" class="lan-details">
+          <div class="lan-row">
+            <span class="lan-label">{{ t('settings.lanAddress') }}:</span>
+            <div class="lan-badges" v-if="settings.lanInfo.ips.length">
+              <span
+                v-for="ip in settings.lanInfo.ips"
+                :key="ip"
+                class="lan-badge"
+              >{{ ip }}:{{ settings.lanInfo.port }}</span>
+            </div>
+            <span v-else class="lan-muted">{{ t('settings.lanNoIp') }}</span>
+          </div>
+
+          <div class="lan-row">
+            <span class="lan-label">{{ t('settings.lanPin') }}:</span>
+            <div class="lan-pin-group">
+              <span class="pin-badge">{{ settings.lanInfo.pin }}</span>
+              <button class="action-btn-sm" @click="settings.regenerateLANPin()">
+                <RefreshCw :size="13" :stroke-width="2" />
+                <span>{{ t('settings.lanRegenPin') }}</span>
+              </button>
+            </div>
+          </div>
+
+          <p class="lan-hint">{{ t('settings.lanHint') }}</p>
         </div>
       </section>
 
@@ -1004,6 +1063,80 @@ input:checked + .slider {
 input:checked + .slider:before {
   transform: translateX(22px);
   background-color: #000000;
+}
+
+/* LAN Remote & Sync details */
+.lan-details {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+}
+
+.lan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lan-label {
+  font-size: 13px;
+  color: var(--text2);
+  font-weight: 500;
+}
+
+.lan-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lan-badge {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  user-select: all;
+}
+
+.lan-pin-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pin-badge {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  user-select: all;
+}
+
+.lan-muted {
+  font-size: 12.5px;
+  color: var(--text3);
+}
+
+.lan-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text2);
+  line-height: 1.45;
 }
 
 </style>

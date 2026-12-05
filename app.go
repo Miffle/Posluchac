@@ -21,6 +21,7 @@ import (
 	"github.com/user/torrent-player/internal/audio"
 	"github.com/user/torrent-player/internal/discord"
 	"github.com/user/torrent-player/internal/hotkeys"
+	"github.com/user/torrent-player/internal/lan"
 	"github.com/user/torrent-player/internal/library"
 	"github.com/user/torrent-player/internal/lyrics"
 	"github.com/user/torrent-player/internal/metadata"
@@ -45,6 +46,7 @@ type App struct {
 	lyrics       *lyrics.Client
 	hotkeys      *hotkeys.Manager
 	discord      *discord.Client
+	lanServer    *lan.Server
 	dataDir      string
 	downloadDir  string
 	readySources chan struct{}
@@ -149,6 +151,27 @@ func (a *App) startup(ctx context.Context) {
 		}
 	}
 
+	// Initialize LAN remote/sync server from app_settings
+	lanPin := ""
+	lanEnabled := false
+	if sqlDB != nil {
+		_ = sqlDB.QueryRow(`SELECT value FROM app_settings WHERE key = 'lan_server_pin'`).Scan(&lanPin)
+		if lanPin == "" {
+			lanPin = lan.GeneratePin()
+			_, _ = sqlDB.Exec(`INSERT INTO app_settings (key, value) VALUES ('lan_server_pin', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, lanPin)
+		}
+		var lanEnabledStr string
+		if err := sqlDB.QueryRow(`SELECT value FROM app_settings WHERE key = 'lan_server_enabled'`).Scan(&lanEnabledStr); err == nil {
+			lanEnabled = (lanEnabledStr == "1" || lanEnabledStr == "true")
+		}
+	}
+	a.lanServer = lan.NewServer(a, lan.DefaultPort, lanPin)
+	if lanEnabled {
+		if err := a.lanServer.Start(); err != nil {
+			fmt.Println("lan server start error:", err)
+		}
+	}
+
 	// Run initial library scan and background watcher for Music/TorrentPlayer
 	go func() {
 		time.Sleep(1 * time.Second)
@@ -171,6 +194,9 @@ func (a *App) shutdown(_ context.Context) {
 	}
 	if a.discord != nil {
 		a.discord.Close()
+	}
+	if a.lanServer != nil {
+		a.lanServer.Stop()
 	}
 	a.player.Stop()
 	a.engine.Close()
@@ -1721,4 +1747,73 @@ func (a *App) GetLyrics(artist, title, album string, durationSec float64, filePa
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return a.lyrics.GetLyrics(ctx, artist, title, album, durationSec, filePath, force)
+}
+
+// ─── LAN Remote & Sync Server ────────────────────────────────────────────────
+
+// EmitMediaAction dispatches a media control event to the frontend player store.
+func (a *App) EmitMediaAction(action string) {
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, action)
+	}
+}
+
+// GetTrack returns a single library track by ID.
+func (a *App) GetTrack(trackID int64) (*library.Track, error) {
+	if a.library == nil {
+		return nil, fmt.Errorf("library not initialized")
+	}
+	return a.library.GetTrack(trackID)
+}
+
+// GetVersion returns the current application version string.
+func (a *App) GetVersion() string {
+	return updater.CurrentVersion
+}
+
+// GetLANServerInfo returns the current LAN server status, port, PIN, and local IP addresses.
+func (a *App) GetLANServerInfo() lan.Info {
+	if a.lanServer == nil {
+		return lan.Info{Port: lan.DefaultPort}
+	}
+	return a.lanServer.Info()
+}
+
+// SetLANServerEnabled starts or stops the LAN server and persists the preference.
+func (a *App) SetLANServerEnabled(enabled bool) (lan.Info, error) {
+	if a.lanServer == nil {
+		return lan.Info{Port: lan.DefaultPort}, fmt.Errorf("lan server not initialized")
+	}
+	if enabled {
+		if err := a.lanServer.Start(); err != nil {
+			return a.lanServer.Info(), err
+		}
+	} else {
+		a.lanServer.Stop()
+	}
+	if a.library != nil && a.library.SQLDB() != nil {
+		val := "0"
+		if enabled {
+			val = "1"
+		}
+		_, _ = a.library.SQLDB().Exec(`
+			INSERT INTO app_settings (key, value) VALUES ('lan_server_enabled', ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, val)
+	}
+	return a.lanServer.Info(), nil
+}
+
+// RegenerateLANPin generates a new 4-digit PIN for LAN authentication and persists it.
+func (a *App) RegenerateLANPin() (lan.Info, error) {
+	if a.lanServer == nil {
+		return lan.Info{Port: lan.DefaultPort}, fmt.Errorf("lan server not initialized")
+	}
+	pin := lan.GeneratePin()
+	a.lanServer.SetPin(pin)
+	if a.library != nil && a.library.SQLDB() != nil {
+		_, _ = a.library.SQLDB().Exec(`
+			INSERT INTO app_settings (key, value) VALUES ('lan_server_pin', ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, pin)
+	}
+	return a.lanServer.Info(), nil
 }

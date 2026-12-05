@@ -65,6 +65,31 @@ export namespace audio {
 
 }
 
+export namespace lan {
+	
+	export class Info {
+	    enabled: boolean;
+	    port: number;
+	    pin: string;
+	    ips: string[];
+	    host: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Info(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.enabled = source["enabled"];
+	        this.port = source["port"];
+	        this.pin = source["pin"];
+	        this.ips = source["ips"];
+	        this.host = source["host"];
+	    }
+	}
+
+}
+
 export namespace library {
 	
 	export class Folder {
