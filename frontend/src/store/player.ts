@@ -439,11 +439,22 @@ export const usePlayerStore = defineStore('player', () => {
     if (playlistIndex < 0 || playlistIndex >= playlist.value.length) return
     const target = playlist.value[playlistIndex]
     if (!target) return
-    if (isShuffled.value) {
-      if (currentIndex.value >= 0 && currentIndex.value !== playlistIndex) {
-        shuffleHistory.value.push(currentIndex.value)
+    if (isShuffled.value && playlistIndex !== currentIndex.value) {
+      const histPos = shuffleHistory.value.lastIndexOf(playlistIndex)
+      if (histPos !== -1) {
+        // Rewind shuffle queue back to the selected played track
+        const rewound = shuffleHistory.value.slice(histPos + 1)
+        if (currentIndex.value >= 0) {
+          rewound.push(currentIndex.value)
+        }
+        unplayedIndices.value = [...rewound, ...unplayedIndices.value.filter(i => i !== playlistIndex && !rewound.includes(i))]
+        shuffleHistory.value = shuffleHistory.value.slice(0, histPos)
+      } else {
+        if (currentIndex.value >= 0) {
+          shuffleHistory.value.push(currentIndex.value)
+        }
+        unplayedIndices.value = unplayedIndices.value.filter(i => i !== playlistIndex)
       }
-      unplayedIndices.value = unplayedIndices.value.filter(i => i !== playlistIndex)
     }
     currentIndex.value = playlistIndex
     try {
