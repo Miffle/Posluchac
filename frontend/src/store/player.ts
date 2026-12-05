@@ -393,11 +393,75 @@ export const usePlayerStore = defineStore('player', () => {
     return null
   })
 
+  interface QueueDisplayItem {
+    track: QueueTrack
+    playlistIndex: number
+    state: 'played' | 'current' | 'upcoming'
+  }
+
+  const queueDisplayItems = computed<QueueDisplayItem[]>(() => {
+    if (!playlist.value.length || currentIndex.value < 0) return []
+    const items: QueueDisplayItem[] = []
+    if (isShuffled.value) {
+      for (const idx of shuffleHistory.value) {
+        const t = playlist.value[idx]
+        if (t) items.push({ track: t, playlistIndex: idx, state: 'played' })
+      }
+      const cur = playlist.value[currentIndex.value]
+      if (cur) items.push({ track: cur, playlistIndex: currentIndex.value, state: 'current' })
+      for (const idx of unplayedIndices.value) {
+        const t = playlist.value[idx]
+        if (t) items.push({ track: t, playlistIndex: idx, state: 'upcoming' })
+      }
+    } else {
+      playlist.value.forEach((t, idx) => {
+        const state = idx < currentIndex.value ? 'played' : idx === currentIndex.value ? 'current' : 'upcoming'
+        items.push({ track: t, playlistIndex: idx, state })
+      })
+    }
+    return items
+  })
+
+  const upNextTracks = computed(() => {
+    return queueDisplayItems.value.filter(i => i.state === 'upcoming').map(i => i.track)
+  })
+
+  function addToQueue(track: QueueTrack): boolean {
+    if (playlist.value.some(t => t.filePath === track.filePath)) return false
+    playlist.value.push(track)
+    if (isShuffled.value) {
+      unplayedIndices.value.push(playlist.value.length - 1)
+    }
+    return true
+  }
+
+  async function jumpToQueueIndex(playlistIndex: number) {
+    if (playlistIndex < 0 || playlistIndex >= playlist.value.length) return
+    const target = playlist.value[playlistIndex]
+    if (!target) return
+    if (isShuffled.value) {
+      if (currentIndex.value >= 0 && currentIndex.value !== playlistIndex) {
+        shuffleHistory.value.push(currentIndex.value)
+      }
+      unplayedIndices.value = unplayedIndices.value.filter(i => i !== playlistIndex)
+    }
+    currentIndex.value = playlistIndex
+    try {
+      await PlayTrack(target.infoHash, target.filePath)
+    } catch (err: any) {
+      console.warn('jumpToQueueIndex error:', err)
+    }
+  }
+
   return {
     status,
     isPlaying,
     isPaused,
     currentQueueTrack,
+    upNextTracks,
+    queueDisplayItems,
+    addToQueue,
+    jumpToQueueIndex,
     repeatMode,
     isShuffled,
     playlist,
