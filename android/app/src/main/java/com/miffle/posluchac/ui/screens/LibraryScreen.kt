@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -168,6 +169,9 @@ fun LibraryScreen(vm: MainViewModel) {
         ) {
             Text("Медиатека", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Row {
+                IconButton(onClick = { vm.checkForUpdates(manual = true) }) {
+                    Icon(Icons.Default.SystemUpdate, contentDescription = "Проверить обновления", tint = AccentAmber)
+                }
                 IconButton(onClick = { showFolderDialog = true }) {
                     Icon(Icons.Default.FolderOpen, contentDescription = "Выбрать папку", tint = AccentAmber)
                 }

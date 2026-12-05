@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -13,15 +14,19 @@ import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -30,14 +35,21 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +69,7 @@ import com.miffle.posluchac.ui.screens.PcSyncScreen
 import com.miffle.posluchac.ui.screens.RemoteScreen
 import com.miffle.posluchac.ui.screens.SearchDownloadsScreen
 import com.miffle.posluchac.ui.theme.AccentAmber
+import com.miffle.posluchac.ui.theme.AccentText
 import com.miffle.posluchac.ui.theme.BgPrimary
 import com.miffle.posluchac.ui.theme.BgSecondary
 import com.miffle.posluchac.ui.theme.PosluchacTheme
@@ -106,6 +120,17 @@ private fun PosluchacApp(vm: MainViewModel) {
     var selectedTab by rememberSaveable { mutableIntStateOf(2) }
     val localPlayerState by vm.localPlayerState.collectAsState()
     val showFullPlayer by vm.showFullPlayer.collectAsState()
+    val updateInfo by vm.updateInfo.collectAsState()
+    val updateProgress by vm.updateDownloadProgress.collectAsState()
+    val updateStatus by vm.updateStatusMessage.collectAsState()
+    val context = LocalContext.current
+
+    LaunchedEffect(updateStatus) {
+        if (!updateStatus.isNullOrBlank() && updateInfo == null) {
+            Toast.makeText(context, updateStatus, Toast.LENGTH_SHORT).show()
+            vm.clearUpdateStatusMessage()
+        }
+    }
 
     BackHandler(enabled = !showFullPlayer && selectedTab != 2) {
         selectedTab = 2
@@ -184,5 +209,56 @@ private fun PosluchacApp(vm: MainViewModel) {
         Box(modifier = Modifier.fillMaxSize()) {
             LocalNowPlayingSheet(vm)
         }
+    }
+
+    updateInfo?.takeIf { it.hasUpdate }?.let { info ->
+        AlertDialog(
+            onDismissRequest = { if (updateProgress == null) vm.dismissUpdate() },
+            icon = { Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = AccentAmber) },
+            title = { Text("Доступно обновление v${info.latestVersion}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Текущая версия: v${info.currentVersion} → v${info.latestVersion}",
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                    if (info.releaseNotes.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(140.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(info.releaseNotes, color = TextPrimary, fontSize = 12.sp)
+                        }
+                    }
+                    if (updateProgress != null) {
+                        LinearProgressIndicator(
+                            progress = { updateProgress!! },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = AccentAmber
+                        )
+                    }
+                    if (!updateStatus.isNullOrBlank()) {
+                        Text(updateStatus!!, color = AccentAmber, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { vm.downloadAndInstallUpdate() },
+                    enabled = updateProgress == null,
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = AccentText)
+                ) {
+                    Text(if (updateProgress != null) "Скачивание..." else "Обновить")
+                }
+            },
+            dismissButton = {
+                if (updateProgress == null) {
+                    TextButton(onClick = { vm.dismissUpdate() }) { Text("Позже") }
+                }
+            }
+        )
     }
 }

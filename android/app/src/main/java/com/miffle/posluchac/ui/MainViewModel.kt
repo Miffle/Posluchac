@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.miffle.posluchac.data.AppUpdateInfo
+import com.miffle.posluchac.data.AppUpdater
 import com.miffle.posluchac.data.DiscoveredHost
 import com.miffle.posluchac.data.DownloadProgress
 import com.miffle.posluchac.data.GoCoreBridge
@@ -126,6 +128,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _wifiWarningPending = MutableStateFlow<Pair<String, List<String>>?>(null)
     val wifiWarningPending: StateFlow<Pair<String, List<String>>?> = _wifiWarningPending.asStateFlow()
 
+    // App Auto-Updater state
+    private val _updateInfo = MutableStateFlow<AppUpdateInfo?>(null)
+    val updateInfo: StateFlow<AppUpdateInfo?> = _updateInfo.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateDownloadProgress = MutableStateFlow<Float?>(null)
+    val updateDownloadProgress: StateFlow<Float?> = _updateDownloadProgress.asStateFlow()
+
+    private val _updateStatusMessage = MutableStateFlow<String?>(null)
+    val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
+
     init {
         localPlayer.connect()
         viewModelScope.launch(Dispatchers.IO) {
@@ -172,6 +187,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _queuedTrackIds.value = _queuedTrackIds.value - trackKey
             }
         }
+
+        // Check GitHub Releases silently on startup
+        checkForUpdates(manual = false)
 
         // Poll local ExoPlayer position, Go torrent progress, and export completed torrents
         viewModelScope.launch {
@@ -552,6 +570,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun cancelWifiWarning() {
         _wifiWarningPending.value = null
+    }
+
+    fun checkForUpdates(manual: Boolean = true) {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            if (manual) _updateStatusMessage.value = null
+            val res = AppUpdater.checkForUpdates(getApplication())
+            res.onSuccess { info ->
+                if (info.hasUpdate) {
+                    _updateInfo.value = info
+                } else if (manual) {
+                    _updateStatusMessage.value = "У вас последняя версия (v${info.currentVersion})"
+                }
+            }.onFailure { err ->
+                if (manual) {
+                    _updateStatusMessage.value = "Ошибка проверки: ${err.message}"
+                }
+            }
+            _isCheckingUpdate.value = false
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _updateInfo.value ?: return
+        if (info.downloadUrl.isBlank() || _updateDownloadProgress.value != null) return
+        viewModelScope.launch {
+            _updateDownloadProgress.value = 0f
+            _updateStatusMessage.value = "Скачивание ${info.assetName}..."
+            val res = AppUpdater.downloadApk(getApplication(), info.downloadUrl) { progress ->
+                _updateDownloadProgress.value = progress
+            }
+            _updateDownloadProgress.value = null
+            res.onSuccess { apkFile ->
+                val launched = AppUpdater.installApk(getApplication(), apkFile)
+                if (!launched) {
+                    _updateStatusMessage.value = "Разрешите установку из этого источника и нажмите снова"
+                } else {
+                    _updateInfo.value = null
+                }
+            }.onFailure { err ->
+                _updateStatusMessage.value = "Ошибка скачивания: ${err.message}"
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _updateInfo.value = null
+        _updateStatusMessage.value = null
+    }
+
+    fun clearUpdateStatusMessage() {
+        _updateStatusMessage.value = null
     }
 
     override fun onCleared() {
