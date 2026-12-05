@@ -17,7 +17,7 @@ import (
 const (
 	// DefaultClientID is the Discord Application ID for Posluchac Rich Presence.
 	DefaultClientID = "1561711243608330281"
-	DefaultLogo     = "https://raw.githubusercontent.com/Miffle/Posluchac/main/build/appicon.png"
+	DefaultLogo     = "https://raw.githubusercontent.com/Miffle/Posluchac/main/build/appicon.png?v=1.6.0"
 	GithubURL       = "https://github.com/Miffle/Posluchac"
 	GithubReleases  = "https://github.com/Miffle/Posluchac/releases"
 )
