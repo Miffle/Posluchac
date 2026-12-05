@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Posluchac" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#131210</item>
+        <item name="android:statusBarColor">#131210</item>
+        <item name="android:navigationBarColor">#191815</item>
+    </style>
+</resources>
