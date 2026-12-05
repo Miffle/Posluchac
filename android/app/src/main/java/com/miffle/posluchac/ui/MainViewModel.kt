@@ -599,7 +599,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _updateDownloadProgress.value = 0f
             _updateStatusMessage.value = "Скачивание ${info.assetName}..."
-            val res = AppUpdater.downloadApk(getApplication(), info.downloadUrl) { progress ->
+            val res = AppUpdater.downloadApk(
+                getApplication(),
+                info.downloadUrl,
+                info.assetName,
+                info.assetSize
+            ) { progress ->
                 _updateDownloadProgress.value = progress
             }
             _updateDownloadProgress.value = null
