@@ -36,7 +36,8 @@ data class AppUpdateInfo(
     val hasUpdate: Boolean,
     val releaseNotes: String,
     val downloadUrl: String,
-    val assetName: String
+    val assetName: String,
+    val assetSize: Long = 0L
 )
 
 object AppUpdater {
@@ -85,7 +86,8 @@ object AppUpdater {
                     hasUpdate = hasUpdate,
                     releaseNotes = release.body,
                     downloadUrl = chosenAsset?.downloadUrl.orEmpty(),
-                    assetName = chosenAsset?.name.orEmpty()
+                    assetName = chosenAsset?.name.orEmpty(),
+                    assetSize = chosenAsset?.size ?: 0L
                 )
             }
         }
@@ -94,11 +96,25 @@ object AppUpdater {
     suspend fun downloadApk(
         context: Context,
         downloadUrl: String,
+        assetName: String,
+        expectedSize: Long,
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, "Posluchac-update.apk")
+            val safeFileName = assetName.ifBlank { "Posluchac-update.apk" }
+            val outFile = File(updatesDir, safeFileName)
+
+            // Reuse already-downloaded APK if file size matches GitHub asset size
+            if (outFile.exists() && expectedSize > 0L && outFile.length() == expectedSize) {
+                onProgress(1f)
+                return@runCatching outFile
+            }
+
+            // Clean up older cached APKs
+            updatesDir.listFiles()?.forEach { f ->
+                if (f.name != safeFileName) f.delete()
+            }
 
             val req = Request.Builder()
                 .url(downloadUrl)
