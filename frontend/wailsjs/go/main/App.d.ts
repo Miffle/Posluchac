@@ -5,6 +5,7 @@ import {main} from '../models';
 import {library} from '../models';
 import {sources} from '../models';
 import {updater} from '../models';
+import {lan} from '../models';
 import {lyrics} from '../models';
 import {torrent} from '../models';
 import {audio} from '../models';
@@ -43,6 +44,8 @@ export function DeleteSource(arg1:number):Promise<void>;
 
 export function DownloadSelectedFiles(arg1:string,arg2:Array<string>):Promise<void>;
 
+export function EmitMediaAction(arg1:string):Promise<void>;
+
 export function ExportPlaylist(arg1:number):Promise<string>;
 
 export function GetAppVersion():Promise<string>;
@@ -54,6 +57,8 @@ export function GetDiscordRPCEnabled():Promise<boolean>;
 export function GetDownloadDir():Promise<string>;
 
 export function GetFavourites():Promise<Array<library.Track>>;
+
+export function GetLANServerInfo():Promise<lan.Info>;
 
 export function GetLibrary():Promise<Array<library.Track>>;
 
@@ -70,6 +75,10 @@ export function GetProgress():Promise<Array<torrent.DownloadProgress>>;
 export function GetStatus():Promise<audio.Status>;
 
 export function GetTorrentSpeedLimits():Promise<main.SpeedLimits>;
+
+export function GetTrack(arg1:number):Promise<library.Track>;
+
+export function GetVersion():Promise<string>;
 
 export function ImportPlaylist():Promise<library.Playlist>;
 
@@ -97,6 +106,8 @@ export function PauseTorrent(arg1:string):Promise<void>;
 
 export function PlayTrack(arg1:string,arg2:string):Promise<void>;
 
+export function RegenerateLANPin():Promise<lan.Info>;
+
 export function RemoveFromPlaylist(arg1:number,arg2:number):Promise<void>;
 
 export function RemoveLibraryFolder(arg1:number,arg2:boolean):Promise<void>;
@@ -122,6 +133,8 @@ export function SearchLibrary(arg1:string):Promise<Array<library.Track>>;
 export function SeekTo(arg1:number):Promise<void>;
 
 export function SetDiscordRPCEnabled(arg1:boolean):Promise<void>;
+
+export function SetLANServerEnabled(arg1:boolean):Promise<lan.Info>;
 
 export function SetRutrackerCookie(arg1:string):Promise<void>;
 

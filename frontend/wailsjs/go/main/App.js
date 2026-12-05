@@ -70,6 +70,10 @@ export function DownloadSelectedFiles(arg1, arg2) {
   return window['go']['main']['App']['DownloadSelectedFiles'](arg1, arg2);
 }
 
+export function EmitMediaAction(arg1) {
+  return window['go']['main']['App']['EmitMediaAction'](arg1);
+}
+
 export function ExportPlaylist(arg1) {
   return window['go']['main']['App']['ExportPlaylist'](arg1);
 }
@@ -92,6 +96,10 @@ export function GetDownloadDir() {
 
 export function GetFavourites() {
   return window['go']['main']['App']['GetFavourites']();
+}
+
+export function GetLANServerInfo() {
+  return window['go']['main']['App']['GetLANServerInfo']();
 }
 
 export function GetLibrary() {
@@ -124,6 +132,14 @@ export function GetStatus() {
 
 export function GetTorrentSpeedLimits() {
   return window['go']['main']['App']['GetTorrentSpeedLimits']();
+}
+
+export function GetTrack(arg1) {
+  return window['go']['main']['App']['GetTrack'](arg1);
+}
+
+export function GetVersion() {
+  return window['go']['main']['App']['GetVersion']();
 }
 
 export function ImportPlaylist() {
@@ -178,6 +194,10 @@ export function PlayTrack(arg1, arg2) {
   return window['go']['main']['App']['PlayTrack'](arg1, arg2);
 }
 
+export function RegenerateLANPin() {
+  return window['go']['main']['App']['RegenerateLANPin']();
+}
+
 export function RemoveFromPlaylist(arg1, arg2) {
   return window['go']['main']['App']['RemoveFromPlaylist'](arg1, arg2);
 }
@@ -228,6 +248,10 @@ export function SeekTo(arg1) {
 
 export function SetDiscordRPCEnabled(arg1) {
   return window['go']['main']['App']['SetDiscordRPCEnabled'](arg1);
+}
+
+export function SetLANServerEnabled(arg1) {
+  return window['go']['main']['App']['SetLANServerEnabled'](arg1);
 }
 
 export function SetRutrackerCookie(arg1) {

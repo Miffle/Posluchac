@@ -109,6 +109,10 @@ export function setupMediaIntegration() {
     player.playPrev()
   })
 
+  EventsOn('media:stop', () => {
+    player.stop()
+  })
+
   // 5. In-window keyboard shortcuts (when app window has focus)
   window.addEventListener('keydown', (e: KeyboardEvent) => {
     const target = e.target as HTMLElement

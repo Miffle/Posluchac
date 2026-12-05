@@ -42,4 +42,11 @@ desktop.ini
 scratch/
 torrent-player/
 
+# Android build artifacts & local SDK config
+android/local.properties
+android/.gradle/
+android/.idea/
+android/**/build/
+android/app/libs/*.aar
+
 docs/

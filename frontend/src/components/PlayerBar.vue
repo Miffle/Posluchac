@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import {
   Music,
   Maximize2,
@@ -16,7 +16,10 @@ import {
   VolumeX,
   Volume1,
   Volume2,
-  MicVocal
+  MicVocal,
+  ListMusic,
+  X,
+  GripVertical
 } from 'lucide-vue-next'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
@@ -26,6 +29,32 @@ const player = usePlayerStore()
 const dialog = useDialogStore()
 const { t } = useI18n()
 const s = computed(() => player.status)
+const showQueue = ref(false)
+const draggedQueueIdx = ref<number | null>(null)
+const dragOverQueueIdx = ref<number | null>(null)
+
+function onQueueDragStart(idx: number) {
+  draggedQueueIdx.value = idx
+}
+
+function onQueueDragOver(idx: number) {
+  if (draggedQueueIdx.value !== null && draggedQueueIdx.value !== idx) {
+    dragOverQueueIdx.value = idx
+  }
+}
+
+function onQueueDrop(targetIdx: number) {
+  if (draggedQueueIdx.value !== null && draggedQueueIdx.value !== targetIdx) {
+    player.moveQueueItem(draggedQueueIdx.value, targetIdx)
+  }
+  draggedQueueIdx.value = null
+  dragOverQueueIdx.value = null
+}
+
+function onQueueDragEnd() {
+  draggedQueueIdx.value = null
+  dragOverQueueIdx.value = null
+}
 
 function formatTime(sec: number): string {
   if (!sec || isNaN(sec)) return '0:00'
@@ -272,6 +301,15 @@ async function handleSaveTrack() {
 
       <button
         class="fs-toggle-btn"
+        :class="{ active: showQueue }"
+        @click="showQueue = !showQueue"
+        :title="t('player.queueBtn')"
+      >
+        <ListMusic :size="16" :stroke-width="1.8" />
+      </button>
+
+      <button
+        class="fs-toggle-btn"
         @click="player.openCoverFullscreen()"
         :title="t('player.lyrics')"
       >
@@ -286,6 +324,50 @@ async function handleSaveTrack() {
         <Maximize2 :size="15" :stroke-width="1.8" />
       </button>
     </div>
+
+    <Teleport to="body">
+      <div v-if="showQueue" class="queue-popover">
+        <div class="queue-header">
+          <span>{{ t('player.queueTitle') }} ({{ player.upNextTracks.length }})</span>
+          <button class="queue-close-btn" @click="showQueue = false">
+            <X :size="15" />
+          </button>
+        </div>
+        <div v-if="!player.queueDisplayItems.length" class="queue-empty">
+          {{ t('player.queueEmpty') }}
+        </div>
+        <div v-else class="queue-list">
+          <button
+            v-for="(item, idx) in player.queueDisplayItems"
+            :key="item.track.filePath + '_' + item.playlistIndex + '_' + idx"
+            class="queue-item"
+            :class="{
+              'is-played': item.state === 'played',
+              'is-current': item.state === 'current',
+              'is-dragging': draggedQueueIdx === idx,
+              'drop-gap-top': dragOverQueueIdx === idx && draggedQueueIdx !== null && draggedQueueIdx > idx && item.state !== 'current',
+              'drop-gap-bottom': dragOverQueueIdx === idx && draggedQueueIdx !== null && draggedQueueIdx < idx && item.state !== 'current'
+            }"
+            :draggable="item.state !== 'current'"
+            @dragstart="onQueueDragStart(idx)"
+            @dragenter.prevent="onQueueDragOver(idx)"
+            @dragover.prevent="onQueueDragOver(idx)"
+            @drop="onQueueDrop(idx)"
+            @dragend="onQueueDragEnd"
+            @click="player.jumpToQueueIndex(item.playlistIndex)"
+          >
+            <span class="queue-drag-handle" v-if="item.state !== 'current'" @click.stop>
+              <GripVertical :size="14" />
+            </span>
+            <span class="queue-idx">{{ item.state === 'current' ? '▶' : idx + 1 }}</span>
+            <div class="queue-meta">
+              <div class="queue-title">{{ item.track.title || item.track.fileName }}</div>
+              <div class="queue-artist" v-if="item.track.artist">{{ item.track.artist }}</div>
+            </div>
+          </button>
+        </div>
+      </div>
+    </Teleport>
   </footer>
 </template>
 
@@ -654,5 +736,149 @@ async function handleSaveTrack() {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+</style>
+
+<style>
+.queue-popover {
+  position: fixed;
+  right: 20px;
+  bottom: calc(var(--player-h) + 12px);
+  width: 340px;
+  max-height: 420px;
+  background: var(--bg2);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.queue-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.queue-close-btn {
+  color: var(--text2);
+  padding: 4px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.queue-close-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.queue-empty {
+  padding: 20px 14px;
+  font-size: 13px;
+  color: var(--text2);
+  text-align: center;
+}
+
+.queue-list {
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  transition: background 0.12s ease;
+}
+
+.queue-item:hover {
+  background: var(--surface);
+}
+
+.queue-item.is-played {
+  opacity: 0.45;
+}
+
+.queue-item.is-current {
+  background: var(--accent-soft);
+}
+
+.queue-item.is-current .queue-title,
+.queue-item.is-current .queue-idx {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.queue-drag-handle {
+  color: var(--text3);
+  cursor: grab;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2px;
+}
+
+.queue-drag-handle:hover {
+  color: var(--text2);
+}
+
+.queue-item.is-dragging {
+  opacity: 0.4;
+}
+
+.queue-item.drop-gap-top {
+  margin-top: 28px;
+  border-top: 2px solid var(--accent);
+}
+
+.queue-item.drop-gap-bottom {
+  margin-bottom: 28px;
+  border-bottom: 2px solid var(--accent);
+}
+
+.queue-idx {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text3);
+  width: 22px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.queue-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.queue-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-artist {
+  font-size: 11.5px;
+  color: var(--text2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

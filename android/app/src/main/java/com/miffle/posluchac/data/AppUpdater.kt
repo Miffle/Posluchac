@@ -1,0 +1,172 @@
+package com.miffle.posluchac.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+@Serializable
+data class GitHubAsset(
+    val name: String = "",
+    @SerialName("browser_download_url") val downloadUrl: String = "",
+    val size: Long = 0L
+)
+
+@Serializable
+data class GitHubRelease(
+    @SerialName("tag_name") val tagName: String = "",
+    val body: String = "",
+    val assets: List<GitHubAsset> = emptyList()
+)
+
+data class AppUpdateInfo(
+    val currentVersion: String,
+    val latestVersion: String,
+    val hasUpdate: Boolean,
+    val releaseNotes: String,
+    val downloadUrl: String,
+    val assetName: String
+)
+
+object AppUpdater {
+    private const val RELEASES_API = "https://api.github.com/repos/Miffle/Posluchac/releases/latest"
+    private val json = Json { ignoreUnknownKeys = true }
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    fun getCurrentVersion(context: Context): String {
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            info.versionName?.trimStart('v') ?: "1.5.0"
+        }.getOrDefault("1.5.0")
+    }
+
+    suspend fun checkForUpdates(context: Context): Result<AppUpdateInfo> = withContext(Dispatchers.IO) {
+        runCatching {
+            val current = getCurrentVersion(context)
+            val req = Request.Builder()
+                .url(RELEASES_API)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "Posluchac-Android/$current")
+                .get()
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("GitHub API HTTP ${resp.code}")
+                val raw = resp.body?.string() ?: error("Пустой ответ GitHub")
+                val release = json.decodeFromString<GitHubRelease>(raw)
+                val latest = release.tagName.trimStart('v', 'V').trim()
+
+                val apkAssets = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+                val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+                val chosenAsset = apkAssets.firstOrNull { primaryAbi.isNotBlank() && it.name.contains(primaryAbi, ignoreCase = true) }
+                    ?: apkAssets.firstOrNull { it.name.contains("universal", ignoreCase = true) }
+                    ?: apkAssets.firstOrNull()
+
+                val hasUpdate = isNewerVersion(latest, current) && chosenAsset != null
+
+                AppUpdateInfo(
+                    currentVersion = current,
+                    latestVersion = latest,
+                    hasUpdate = hasUpdate,
+                    releaseNotes = release.body,
+                    downloadUrl = chosenAsset?.downloadUrl.orEmpty(),
+                    assetName = chosenAsset?.name.orEmpty()
+                )
+            }
+        }
+    }
+
+    suspend fun downloadApk(
+        context: Context,
+        downloadUrl: String,
+        onProgress: (Float) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val outFile = File(updatesDir, "Posluchac-update.apk")
+
+            val req = Request.Builder()
+                .url(downloadUrl)
+                .header("User-Agent", "Posluchac-Android/${getCurrentVersion(context)}")
+                .get()
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("Ошибка скачивания HTTP ${resp.code}")
+                val body = resp.body ?: error("Пустой файл обновления")
+                val total = body.contentLength()
+
+                body.byteStream().use { input ->
+                    outFile.outputStream().use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        var downloaded = 0L
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            downloaded += read
+                            if (total > 0L) {
+                                onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                            }
+                        }
+                    }
+                }
+            }
+            outFile
+        }
+    }
+
+    fun installApk(context: Context, apkFile: File): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(permIntent)
+            return false
+        }
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(installIntent)
+        return true
+    }
+
+    private fun isNewerVersion(latest: String, current: String): Boolean {
+        val lParts = latest.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val cParts = current.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(lParts.size, cParts.size)
+        for (i in 0 until maxLen) {
+            val l = lParts.getOrElse(i) { 0 }
+            val c = cParts.getOrElse(i) { 0 }
+            if (l > c) return true
+            if (l < c) return false
+        }
+        return false
+    }
+}

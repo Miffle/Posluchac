@@ -393,11 +393,129 @@ export const usePlayerStore = defineStore('player', () => {
     return null
   })
 
+  interface QueueDisplayItem {
+    track: QueueTrack
+    playlistIndex: number
+    state: 'played' | 'current' | 'upcoming'
+  }
+
+  const queueDisplayItems = computed<QueueDisplayItem[]>(() => {
+    if (!playlist.value.length || currentIndex.value < 0) return []
+    const items: QueueDisplayItem[] = []
+    if (isShuffled.value) {
+      for (const idx of shuffleHistory.value) {
+        const t = playlist.value[idx]
+        if (t) items.push({ track: t, playlistIndex: idx, state: 'played' })
+      }
+      const cur = playlist.value[currentIndex.value]
+      if (cur) items.push({ track: cur, playlistIndex: currentIndex.value, state: 'current' })
+      for (const idx of unplayedIndices.value) {
+        const t = playlist.value[idx]
+        if (t) items.push({ track: t, playlistIndex: idx, state: 'upcoming' })
+      }
+    } else {
+      playlist.value.forEach((t, idx) => {
+        const state = idx < currentIndex.value ? 'played' : idx === currentIndex.value ? 'current' : 'upcoming'
+        items.push({ track: t, playlistIndex: idx, state })
+      })
+    }
+    return items
+  })
+
+  const upNextTracks = computed(() => {
+    return queueDisplayItems.value.filter(i => i.state === 'upcoming').map(i => i.track)
+  })
+
+  function addToQueue(track: QueueTrack): boolean {
+    if (playlist.value.some(t => t.filePath === track.filePath)) return false
+    playlist.value.push(track)
+    if (isShuffled.value) {
+      unplayedIndices.value.push(playlist.value.length - 1)
+    }
+    return true
+  }
+
+  async function jumpToQueueIndex(playlistIndex: number) {
+    if (playlistIndex < 0 || playlistIndex >= playlist.value.length) return
+    const target = playlist.value[playlistIndex]
+    if (!target) return
+    if (isShuffled.value && playlistIndex !== currentIndex.value) {
+      const histPos = shuffleHistory.value.lastIndexOf(playlistIndex)
+      if (histPos !== -1) {
+        // Rewind shuffle queue back to the selected played track
+        const rewound = shuffleHistory.value.slice(histPos + 1)
+        if (currentIndex.value >= 0) {
+          rewound.push(currentIndex.value)
+        }
+        unplayedIndices.value = [...rewound, ...unplayedIndices.value.filter(i => i !== playlistIndex && !rewound.includes(i))]
+        shuffleHistory.value = shuffleHistory.value.slice(0, histPos)
+      } else {
+        // Skip forward: mark current and all intermediate upcoming tracks as played
+        const pos = unplayedIndices.value.indexOf(playlistIndex)
+        if (currentIndex.value >= 0) {
+          shuffleHistory.value.push(currentIndex.value)
+        }
+        if (pos !== -1) {
+          const skipped = unplayedIndices.value.slice(0, pos)
+          shuffleHistory.value.push(...skipped)
+          unplayedIndices.value = unplayedIndices.value.slice(pos + 1)
+        } else {
+          unplayedIndices.value = unplayedIndices.value.filter(i => i !== playlistIndex)
+        }
+      }
+    }
+    currentIndex.value = playlistIndex
+    try {
+      await PlayTrack(target.infoHash, target.filePath)
+    } catch (err: any) {
+      console.warn('jumpToQueueIndex error:', err)
+    }
+  }
+
+  function moveQueueItem(fromDisplayIdx: number, toDisplayIdx: number) {
+    if (fromDisplayIdx === toDisplayIdx) return
+    const items = queueDisplayItems.value
+    if (fromDisplayIdx < 0 || fromDisplayIdx >= items.length || toDisplayIdx < 0 || toDisplayIdx >= items.length) return
+    const fromItem = items[fromDisplayIdx]
+    const toItem = items[toDisplayIdx]
+    if (fromItem.state === 'current' || toItem.state === 'current') return
+    if (isShuffled.value) {
+      if (fromItem.state === 'upcoming' && toItem.state === 'upcoming') {
+        const f = unplayedIndices.value.indexOf(fromItem.playlistIndex)
+        const t = unplayedIndices.value.indexOf(toItem.playlistIndex)
+        if (f !== -1 && t !== -1) {
+          const [moved] = unplayedIndices.value.splice(f, 1)
+          unplayedIndices.value.splice(t, 0, moved)
+        }
+      } else if (fromItem.state === 'played' && toItem.state === 'played') {
+        const f = shuffleHistory.value.indexOf(fromItem.playlistIndex)
+        const t = shuffleHistory.value.indexOf(toItem.playlistIndex)
+        if (f !== -1 && t !== -1) {
+          const [moved] = shuffleHistory.value.splice(f, 1)
+          shuffleHistory.value.splice(t, 0, moved)
+        }
+      }
+    } else {
+      const curTrack = playlist.value[currentIndex.value]
+      const [moved] = playlist.value.splice(fromItem.playlistIndex, 1)
+      playlist.value.splice(toItem.playlistIndex, 0, moved)
+      if (curTrack) {
+        const newCur = playlist.value.indexOf(curTrack)
+        if (newCur !== -1) currentIndex.value = newCur
+      }
+    }
+  }
+
   return {
     status,
     isPlaying,
     isPaused,
     currentQueueTrack,
+    upNextTracks,
+    queueDisplayItems,
+    addToQueue,
+    jumpToQueueIndex,
+    moveQueueItem,
     repeatMode,
     isShuffled,
     playlist,

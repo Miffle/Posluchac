@@ -119,6 +119,11 @@ type Engine struct {
 
 // NewEngine creates a new torrent engine and restores any previously active torrents from the database.
 func NewEngine(cacheDir, exportDir string, db *sql.DB) (*Engine, error) {
+	return NewEngineWithOptions(cacheDir, exportDir, db, false)
+}
+
+// NewEngineWithOptions creates a torrent engine with optional upload/seeding disabled (for mobile).
+func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool) (*Engine, error) {
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create cache dir: %w", err)
 	}
@@ -134,7 +139,8 @@ func NewEngine(cacheDir, exportDir string, db *sql.DB) (*Engine, error) {
 	cfg.DefaultStorage = storage.NewFile(cacheDir)
 	cfg.NoDHT = false
 	cfg.DisablePEX = false
-	cfg.Seed = true
+	cfg.Seed = !noUpload
+	cfg.NoUpload = noUpload
 	cfg.DownloadRateLimiter = downloadLimiter
 	cfg.UploadRateLimiter = uploadLimiter
 

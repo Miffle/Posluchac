@@ -234,7 +234,6 @@ func (a *App) showMainWindow() {
 	if a.ctx != nil {
 		wailsRuntime.WindowShow(a.ctx)
 		wailsRuntime.WindowUnminimise(a.ctx)
-		wailsRuntime.WindowSetAlwaysOnTop(a.ctx, true)
 		wailsRuntime.WindowSetAlwaysOnTop(a.ctx, false)
 	}
 }

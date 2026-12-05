@@ -11,10 +11,21 @@ import {
   ChooseLibraryFolderDialog,
   ScanLibrary,
   GetDiscordRPCEnabled,
-  SetDiscordRPCEnabled
+  SetDiscordRPCEnabled,
+  GetLANServerInfo,
+  SetLANServerEnabled,
+  RegenerateLANPin
 } from '../../wailsjs/go/main/App'
 
 export type Language = 'ru' | 'en'
+
+export interface LANServerInfo {
+  enabled: boolean
+  port: number
+  pin: string
+  ips: string[]
+  host: string
+}
 
 export interface LibraryFolder {
   id: number
@@ -32,6 +43,13 @@ export const useSettingsStore = defineStore('settings', () => {
   const libraryFolders = ref<LibraryFolder[]>([])
   const isScanning = ref<boolean>(false)
   const discordRPCEnabled = ref<boolean>(true)
+  const lanInfo = ref<LANServerInfo>({
+    enabled: false,
+    port: 8765,
+    pin: '',
+    ips: [],
+    host: ''
+  })
 
   function setLanguage(lang: Language) {
     language.value = lang
@@ -50,6 +68,59 @@ export const useSettingsStore = defineStore('settings', () => {
     discordRPCEnabled.value = enabled
     try {
       await SetDiscordRPCEnabled(enabled)
+    } catch {
+      // ignore
+    }
+  }
+
+  async function loadLANInfo() {
+    try {
+      const info = await GetLANServerInfo()
+      if (info) {
+        lanInfo.value = {
+          enabled: !!info.enabled,
+          port: info.port || 8765,
+          pin: info.pin || '',
+          ips: info.ips || [],
+          host: info.host || ''
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function setLANEnabled(enabled: boolean): Promise<string | null> {
+    try {
+      const info = await SetLANServerEnabled(enabled)
+      if (info) {
+        lanInfo.value = {
+          enabled: !!info.enabled,
+          port: info.port || 8765,
+          pin: info.pin || '',
+          ips: info.ips || [],
+          host: info.host || ''
+        }
+      }
+      return null
+    } catch (e: any) {
+      await loadLANInfo()
+      return e?.message || String(e)
+    }
+  }
+
+  async function regenerateLANPin() {
+    try {
+      const info = await RegenerateLANPin()
+      if (info) {
+        lanInfo.value = {
+          enabled: !!info.enabled,
+          port: info.port || 8765,
+          pin: info.pin || '',
+          ips: info.ips || [],
+          host: info.host || ''
+        }
+      }
     } catch {
       // ignore
     }
@@ -152,5 +223,9 @@ export const useSettingsStore = defineStore('settings', () => {
     rescanLibrary,
     loadDiscordRPC,
     setDiscordRPC,
+    lanInfo,
+    loadLANInfo,
+    setLANEnabled,
+    regenerateLANPin,
   }
 })
