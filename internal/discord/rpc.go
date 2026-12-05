@@ -188,16 +188,18 @@ func (c *Client) SetActivity(act TrackActivity) error {
 		state = string([]rune(state)[:127])
 	}
 
+	assets := map[string]interface{}{
+		"large_image": DefaultLogo,
+	}
+	if act.Album != "" {
+		assets["large_text"] = act.Album
+	}
+
 	activityObj := map[string]interface{}{
 		"type":    2, // 2 = Listening to (Слушает)
 		"details": details,
 		"state":   state,
-		"assets": map[string]interface{}{
-			"large_image": DefaultLogo,
-			"large_text":  "Posluchac • github.com/Miffle/Posluchac",
-			"small_image": "playing",
-			"small_text":  "Воспроизведение 🎵",
-		},
+		"assets":  assets,
 		"buttons": []map[string]interface{}{
 			{
 				"label": "Скачать Posluchac",
