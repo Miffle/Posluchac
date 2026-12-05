@@ -1,0 +1,133 @@
+import Foundation
+import Network
+#if canImport(PosluchacCore)
+import PosluchacCore
+#endif
+
+final class GoCoreBridge: ObservableObject {
+    static let shared = GoCoreBridge()
+
+    @Published private(set) var isWifiConnected: Bool = true
+    private let monitor = NWPathMonitor()
+    private let queue = DispatchQueue(label: "posluchac.net.monitor")
+
+    var isAvailable: Bool {
+        #if canImport(PosluchacCore)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            DispatchQueue.main.async {
+                self?.isWifiConnected = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
+            }
+        }
+        monitor.start(queue: queue)
+    }
+
+    func initialize(dataDir: String, downloadDir: String) -> String {
+        #if canImport(PosluchacCore)
+        return MobileInit(dataDir, downloadDir)
+        #else
+        return "PosluchacCore.xcframework not bundled"
+        #endif
+    }
+
+    func search(query: String, formatFilter: String = "all") -> [SearchResult] {
+        #if canImport(PosluchacCore)
+        let raw = MobileSearch(query, formatFilter)
+        guard let data = raw.data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode([SearchResult].self, from: data)) ?? []
+        #else
+        return []
+        #endif
+    }
+
+    func listSources() -> [SourceItem] {
+        #if canImport(PosluchacCore)
+        let raw = MobileListSources()
+        guard let data = raw.data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode([SourceItem].self, from: data)) ?? []
+        #else
+        return []
+        #endif
+    }
+
+    func addSource(url: String) -> String {
+        #if canImport(PosluchacCore)
+        return MobileAddSource(url)
+        #else
+        return "PosluchacCore not bundled"
+        #endif
+    }
+
+    func syncSources() -> String {
+        #if canImport(PosluchacCore)
+        return MobileSyncSources()
+        #else
+        return "PosluchacCore not bundled"
+        #endif
+    }
+
+    func addFromResultPending(magnetUri: String, title: String) -> PendingTorrent {
+        #if canImport(PosluchacCore)
+        let raw = MobileAddFromResultPending(magnetUri, title)
+        guard let data = raw.data(using: .utf8),
+              let parsed = try? JSONDecoder().decode(PendingTorrent.self, from: data) else {
+            return PendingTorrent(infoHash: nil, name: nil, files: nil, error: "Invalid response")
+        }
+        return parsed
+        #else
+        return PendingTorrent(infoHash: nil, name: nil, files: nil, error: "PosluchacCore not bundled")
+        #endif
+    }
+
+    func downloadSelectedFiles(infoHash: String, selectedPaths: [String]) -> String {
+        #if canImport(PosluchacCore)
+        guard let jsonData = try? JSONEncoder().encode(selectedPaths),
+              let jsonStr = String(data: jsonData, encoding: .utf8) else {
+            return "Encoding error"
+        }
+        return MobileDownloadSelectedFiles(infoHash, jsonStr)
+        #else
+        return "PosluchacCore not bundled"
+        #endif
+    }
+
+    func getProgress() -> [DownloadProgress] {
+        #if canImport(PosluchacCore)
+        let raw = MobileGetProgress()
+        guard let data = raw.data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode([DownloadProgress].self, from: data)) ?? []
+        #else
+        return []
+        #endif
+    }
+
+    func pauseTorrent(infoHash: String) {
+        #if canImport(PosluchacCore)
+        _ = MobilePauseTorrent(infoHash)
+        #endif
+    }
+
+    func resumeTorrent(infoHash: String) {
+        #if canImport(PosluchacCore)
+        _ = MobileResumeTorrent(infoHash)
+        #endif
+    }
+
+    func removeTorrent(infoHash: String, deleteFiles: Bool = true) {
+        #if canImport(PosluchacCore)
+        _ = MobileRemoveTorrent(infoHash, deleteFiles)
+        #endif
+    }
+
+    func cancelPendingTorrent(infoHash: String) {
+        #if canImport(PosluchacCore)
+        MobileCancelPendingTorrent(infoHash)
+        #endif
+    }
+}

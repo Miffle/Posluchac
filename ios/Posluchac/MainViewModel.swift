@@ -1,0 +1,407 @@
+import Foundation
+import Combine
+import UIKit
+
+enum MainTab: Hashable {
+    case library
+    case search
+    case downloads
+    case remote
+}
+
+struct UpdateInfo: Identifiable {
+    var id: String { version }
+    let version: String
+    let downloadUrl: String
+    let notes: String
+}
+
+@MainActor
+final class MainViewModel: ObservableObject {
+    @Published var activeTab: MainTab = .library
+    @Published var isFullPlayerPresented: Bool = false
+
+    // Library
+    @Published var library: LocalLibraryIndex = LocalLibraryIndex()
+    @Published var isIndexingLibrary: Bool = false
+    @Published var customFolderName: String? = nil
+
+    // Search & Torrents
+    @Published var searchQuery: String = ""
+    @Published var formatFilter: String = "all"
+    @Published var searchResults: [SearchResult] = []
+    @Published var isSearching: Bool = false
+    @Published var sources: [SourceItem] = []
+    @Published var downloads: [DownloadProgress] = []
+    @Published var pendingTorrent: PendingTorrent? = nil
+    @Published var wifiWarningPending: (infoHash: String, paths: [String])? = nil
+    @Published var isCoreAvailable: Bool = false
+    @Published var statusBanner: String? = nil
+
+    // LAN Remote
+    @Published var remoteHost: String = UserDefaults.standard.string(forKey: "remote_host") ?? ""
+    @Published var remotePort: Int = {
+        let p = UserDefaults.standard.integer(forKey: "remote_port")
+        return p > 0 ? p : 8765
+    }()
+    @Published var remotePin: String = UserDefaults.standard.string(forKey: "remote_pin") ?? ""
+    @Published var discoveredHosts: [DiscoveredHost] = []
+    @Published var isScanningLan: Bool = false
+    @Published var isRemoteConnected: Bool = false
+    @Published var remoteError: String? = nil
+    @Published var remoteStatus: RemoteStatus? = nil
+
+    // Updater
+    @Published var updateInfo: UpdateInfo? = nil
+
+    let player = AudioPlayerService.shared
+    private let lanClient = LanRemoteClient()
+    private var progressTimer: Timer?
+    private var completingInfoHashes: Set<String> = []
+
+    init() {
+        self.customFolderName = LibraryRepository.shared.customFolderDisplayName
+        self.library = LibraryRepository.shared.loadCachedFast()
+
+        Task {
+            await initCore()
+            await refreshLibrary()
+            await checkForUpdates()
+        }
+        startProgressPolling()
+    }
+
+    deinit {
+        progressTimer?.invalidate()
+        lanClient.disconnect()
+    }
+
+    // MARK: - Go Core Init & Torrents
+
+    private func initCore() async {
+        let dataDir = LibraryRepository.shared.goCoreDataDir.path
+        let stagingDir = LibraryRepository.shared.torrentStagingDir.path
+        let err = await Task.detached(priority: .userInitiated) {
+            GoCoreBridge.shared.initialize(dataDir: dataDir, downloadDir: stagingDir)
+        }.value
+
+        isCoreAvailable = GoCoreBridge.shared.isAvailable
+        if !err.isEmpty && isCoreAvailable {
+            statusBanner = "Ошибка ядра: \(err)"
+        }
+        if isCoreAvailable {
+            await loadSources()
+        }
+    }
+
+    func loadSources() async {
+        let loaded = await Task.detached { GoCoreBridge.shared.listSources() }.value
+        sources = loaded
+    }
+
+    func addSource(url: String) async {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let err = await Task.detached { GoCoreBridge.shared.addSource(url: trimmed) }.value
+        if err.isEmpty {
+            await loadSources()
+            statusBanner = "Источник добавлен"
+        } else {
+            statusBanner = err
+        }
+    }
+
+    func deleteSource(id: Int64) async {
+        let err = await Task.detached { GoCoreBridge.shared.deleteSource(id: id) }.value
+        if err.isEmpty {
+            await loadSources()
+        } else {
+            statusBanner = err
+        }
+    }
+
+    func syncSources() async {
+        let err = await Task.detached { GoCoreBridge.shared.syncSources() }.value
+        if err.isEmpty {
+            await loadSources()
+            statusBanner = "Источники обновлены"
+        } else {
+            statusBanner = err
+        }
+    }
+
+    func performSearch() async {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        isSearching = true
+        let filter = formatFilter
+        let results = await Task.detached {
+            GoCoreBridge.shared.search(query: q, formatFilter: filter)
+        }.value
+        searchResults = results
+        isSearching = false
+    }
+
+    func prepareTorrent(magnetUri: String, title: String) async {
+        statusBanner = "Получение метаданных торрента..."
+        let pending = await Task.detached {
+            GoCoreBridge.shared.addFromResultPending(magnetUri: magnetUri, title: title)
+        }.value
+        if let err = pending.error, !err.isEmpty {
+            statusBanner = err
+            return
+        }
+        pendingTorrent = pending
+        statusBanner = nil
+    }
+
+    func confirmDownload(infoHash: String, selectedPaths: [String], bypassWifiCheck: Bool = false) async {
+        if !bypassWifiCheck && !GoCoreBridge.shared.isWifiConnected {
+            wifiWarningPending = (infoHash, selectedPaths)
+            return
+        }
+        wifiWarningPending = nil
+        pendingTorrent = nil
+        let err = await Task.detached {
+            GoCoreBridge.shared.downloadSelectedFiles(infoHash: infoHash, selectedPaths: selectedPaths)
+        }.value
+        if !err.isEmpty {
+            statusBanner = err
+        } else {
+            activeTab = .downloads
+            await pollDownloadsOnce()
+        }
+    }
+
+    func cancelPendingTorrent() async {
+        guard let ih = pendingTorrent?.infoHash else {
+            pendingTorrent = nil
+            return
+        }
+        pendingTorrent = nil
+        _ = await Task.detached { GoCoreBridge.shared.cancelPendingTorrent(infoHash: ih) }.value
+    }
+
+    func pauseTorrent(infoHash: String) async {
+        await Task.detached { GoCoreBridge.shared.pauseTorrent(infoHash: infoHash) }.value
+        await pollDownloadsOnce()
+    }
+
+    func resumeTorrent(infoHash: String) async {
+        await Task.detached { GoCoreBridge.shared.resumeTorrent(infoHash: infoHash) }.value
+        await pollDownloadsOnce()
+    }
+
+    func removeTorrent(infoHash: String) async {
+        await Task.detached { GoCoreBridge.shared.removeTorrent(infoHash: infoHash, deleteFiles: true) }.value
+        await pollDownloadsOnce()
+    }
+
+    private func startProgressPolling() {
+        progressTimer?.invalidate()
+        progressTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            Task { @MainActor in
+                await self.pollDownloadsOnce()
+            }
+        }
+    }
+
+    private func pollDownloadsOnce() async {
+        guard isCoreAvailable else { return }
+        let items = await Task.detached { GoCoreBridge.shared.getProgress() }.value
+        downloads = items
+
+        // Immediately import completed torrents and close/remove them so they don't stay in background or verify files.
+        for item in items {
+            let isDone = item.percentDone >= 99.9 || item.state == "seeding"
+            if isDone && !completingInfoHashes.contains(item.infoHash) {
+                completingInfoHashes.insert(item.infoHash)
+                Task {
+                    _ = await LibraryRepository.shared.importTorrentStagingFiles()
+                    await Task.detached {
+                        GoCoreBridge.shared.removeTorrent(infoHash: item.infoHash, deleteFiles: true)
+                    }.value
+                    await self.refreshLibrary()
+                    await MainActor.run {
+                        self.completingInfoHashes.remove(item.infoHash)
+                        self.statusBanner = "Загрузка завершена: \(item.name)"
+                    }
+                    await self.pollDownloadsOnce()
+                }
+            }
+        }
+    }
+
+    // MARK: - Library
+
+    func refreshLibrary() async {
+        isIndexingLibrary = true
+        let updated = await LibraryRepository.shared.scanAndRefresh()
+        library = updated
+        customFolderName = LibraryRepository.shared.customFolderDisplayName
+        isIndexingLibrary = false
+    }
+
+    func setCustomMusicFolder(url: URL?) async {
+        LibraryRepository.shared.saveCustomFolderBookmark(url: url)
+        customFolderName = LibraryRepository.shared.customFolderDisplayName
+        await refreshLibrary()
+    }
+
+    func toggleFavourite(track: LocalTrack) async {
+        let updated = await LibraryRepository.shared.toggleFavourite(trackId: track.id)
+        library = updated
+        if let refreshed = updated.tracks.first(where: { $0.id == track.id }) {
+            player.updateTrackInQueue(refreshed)
+        }
+    }
+
+    func updateTrackMetadata(trackId: String, title: String, artist: String, album: String) async {
+        let updated = await LibraryRepository.shared.updateTrackMetadata(
+            trackId: trackId,
+            title: title,
+            artist: artist,
+            album: album
+        )
+        library = updated
+        if let refreshed = updated.tracks.first(where: { $0.id == trackId }) {
+            player.updateTrackInQueue(refreshed)
+        }
+    }
+
+    func deleteTrack(track: LocalTrack, deleteFile: Bool) async {
+        player.removeTrackFromQueue(trackId: track.id)
+        let updated = await LibraryRepository.shared.deleteTrack(trackId: track.id, deleteFile: deleteFile)
+        library = updated
+    }
+
+    func createPlaylist(name: String) async {
+        let updated = await LibraryRepository.shared.createPlaylist(name: name)
+        library = updated
+    }
+
+    func addTrackToPlaylist(playlistName: String, trackId: String) async {
+        let updated = await LibraryRepository.shared.addTrackToPlaylist(playlistName: playlistName, trackId: trackId)
+        library = updated
+        statusBanner = "Добавлено в «\(playlistName)»"
+    }
+
+    // MARK: - LAN Remote
+
+    func scanLanHosts() async {
+        isScanningLan = true
+        let hosts = await lanClient.discoverHosts()
+        discoveredHosts = hosts
+        isScanningLan = false
+    }
+
+    func connectRemote(host: String, port: Int, pin: String) {
+        let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanHost.isEmpty else {
+            remoteError = "Введите IP-адрес ПК"
+            return
+        }
+        remoteHost = cleanHost
+        remotePort = port
+        remotePin = pin
+        UserDefaults.standard.set(cleanHost, forKey: "remote_host")
+        UserDefaults.standard.set(port, forKey: "remote_port")
+        UserDefaults.standard.set(pin, forKey: "remote_pin")
+
+        remoteError = nil
+        lanClient.connectWebSocket(
+            host: cleanHost,
+            port: port,
+            pin: pin,
+            onStatus: { [weak self] status in
+                self?.isRemoteConnected = true
+                self?.remoteError = nil
+                self?.remoteStatus = status
+            },
+            onClosed: { [weak self] err in
+                self?.isRemoteConnected = false
+                if let err, !err.isEmpty {
+                    self?.remoteError = err
+                }
+            }
+        )
+    }
+
+    func disconnectRemote() {
+        lanClient.disconnect()
+        isRemoteConnected = false
+        remoteStatus = nil
+    }
+
+    func sendRemoteAction(_ action: String) {
+        Task {
+            _ = await lanClient.postAction(host: remoteHost, port: remotePort, pin: remotePin, action: action)
+        }
+    }
+
+    func sendRemoteSeek(seconds: Double) {
+        Task {
+            _ = await lanClient.seek(host: remoteHost, port: remotePort, pin: remotePin, seconds: seconds)
+        }
+    }
+
+    func sendRemoteVolume(_ volume: Double) {
+        Task {
+            _ = await lanClient.setVolume(host: remoteHost, port: remotePort, pin: remotePin, volume: volume)
+        }
+    }
+
+    // MARK: - Auto-Updater (GitHub Releases .ipa)
+
+    func checkForUpdates() async {
+        guard let url = URL(string: "https://api.github.com/repos/Miffle/Posluchac/releases/latest") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 8)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        do {
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return }
+            let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+            let remoteVersion = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.2"
+            guard isVersionNewer(remoteVersion, than: currentVersion) else { return }
+            if let ipaAsset = release.assets.first(where: { $0.name.lowercased().hasSuffix(".ipa") }) {
+                updateInfo = UpdateInfo(
+                    version: remoteVersion,
+                    downloadUrl: ipaAsset.browser_download_url,
+                    notes: release.body ?? ""
+                )
+            }
+        } catch {
+            // Silent fail for offline usage
+        }
+    }
+
+    private func isVersionNewer(_ remote: String, than current: String) -> Bool {
+        let rParts = remote.split(separator: ".").compactMap { Int($0) }
+        let cParts = current.split(separator: ".").compactMap { Int($0) }
+        let count = max(rParts.count, cParts.count)
+        for i in 0..<count {
+            let r = i < rParts.count ? rParts[i] : 0
+            let c = i < cParts.count ? cParts[i] : 0
+            if r != c { return r > c }
+        }
+        return false
+    }
+
+    func openExternalAudioFile(_ url: URL) async {
+        let _ = url.startAccessingSecurityScopedResource()
+        defer { url.stopAccessingSecurityScopedResource() }
+        // Refresh library or copy to default folder if needed
+        let destDir = LibraryRepository.shared.defaultMusicDir
+        let dest = destDir.appendingPathComponent(url.lastPathComponent)
+        if !FileManager.default.fileExists(atPath: dest.path) {
+            try? FileManager.default.copyItem(at: url, to: dest)
+        }
+        await refreshLibrary()
+        if let track = library.tracks.first(where: { $0.localPath == dest.path || $0.localPath == url.path }) {
+            player.playQueue([track], startIndex: 0)
+            isFullPlayerPresented = true
+        }
+    }
+}
