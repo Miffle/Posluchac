@@ -18,7 +18,8 @@ import {
   Volume2,
   MicVocal,
   ListMusic,
-  X
+  X,
+  GripVertical
 } from 'lucide-vue-next'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
@@ -29,6 +30,18 @@ const dialog = useDialogStore()
 const { t } = useI18n()
 const s = computed(() => player.status)
 const showQueue = ref(false)
+const draggedQueueIdx = ref<number | null>(null)
+
+function onQueueDragStart(idx: number) {
+  draggedQueueIdx.value = idx
+}
+
+function onQueueDrop(targetIdx: number) {
+  if (draggedQueueIdx.value !== null && draggedQueueIdx.value !== targetIdx) {
+    player.moveQueueItem(draggedQueueIdx.value, targetIdx)
+  }
+  draggedQueueIdx.value = null
+}
 
 function formatTime(sec: number): string {
   if (!sec || isNaN(sec)) return '0:00'
@@ -319,8 +332,15 @@ async function handleSaveTrack() {
               'is-played': item.state === 'played',
               'is-current': item.state === 'current'
             }"
+            :draggable="item.state !== 'current'"
+            @dragstart="onQueueDragStart(idx)"
+            @dragover.prevent
+            @drop="onQueueDrop(idx)"
             @click="player.jumpToQueueIndex(item.playlistIndex)"
           >
+            <span class="queue-drag-handle" v-if="item.state !== 'current'" @click.stop>
+              <GripVertical :size="14" />
+            </span>
             <span class="queue-idx">{{ item.state === 'current' ? '▶' : idx + 1 }}</span>
             <div class="queue-meta">
               <div class="queue-title">{{ item.track.title || item.track.fileName }}</div>
@@ -784,6 +804,19 @@ async function handleSaveTrack() {
 .queue-item.is-current .queue-idx {
   color: var(--accent);
   font-weight: 700;
+}
+
+.queue-drag-handle {
+  color: var(--text3);
+  cursor: grab;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2px;
+}
+
+.queue-drag-handle:hover {
+  color: var(--text2);
 }
 
 .queue-idx {

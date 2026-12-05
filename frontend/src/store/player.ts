@@ -450,10 +450,18 @@ export const usePlayerStore = defineStore('player', () => {
         unplayedIndices.value = [...rewound, ...unplayedIndices.value.filter(i => i !== playlistIndex && !rewound.includes(i))]
         shuffleHistory.value = shuffleHistory.value.slice(0, histPos)
       } else {
+        // Skip forward: mark current and all intermediate upcoming tracks as played
+        const pos = unplayedIndices.value.indexOf(playlistIndex)
         if (currentIndex.value >= 0) {
           shuffleHistory.value.push(currentIndex.value)
         }
-        unplayedIndices.value = unplayedIndices.value.filter(i => i !== playlistIndex)
+        if (pos !== -1) {
+          const skipped = unplayedIndices.value.slice(0, pos)
+          shuffleHistory.value.push(...skipped)
+          unplayedIndices.value = unplayedIndices.value.slice(pos + 1)
+        } else {
+          unplayedIndices.value = unplayedIndices.value.filter(i => i !== playlistIndex)
+        }
       }
     }
     currentIndex.value = playlistIndex
@@ -461,6 +469,40 @@ export const usePlayerStore = defineStore('player', () => {
       await PlayTrack(target.infoHash, target.filePath)
     } catch (err: any) {
       console.warn('jumpToQueueIndex error:', err)
+    }
+  }
+
+  function moveQueueItem(fromDisplayIdx: number, toDisplayIdx: number) {
+    if (fromDisplayIdx === toDisplayIdx) return
+    const items = queueDisplayItems.value
+    if (fromDisplayIdx < 0 || fromDisplayIdx >= items.length || toDisplayIdx < 0 || toDisplayIdx >= items.length) return
+    const fromItem = items[fromDisplayIdx]
+    const toItem = items[toDisplayIdx]
+    if (fromItem.state === 'current' || toItem.state === 'current') return
+    if (isShuffled.value) {
+      if (fromItem.state === 'upcoming' && toItem.state === 'upcoming') {
+        const f = unplayedIndices.value.indexOf(fromItem.playlistIndex)
+        const t = unplayedIndices.value.indexOf(toItem.playlistIndex)
+        if (f !== -1 && t !== -1) {
+          const [moved] = unplayedIndices.value.splice(f, 1)
+          unplayedIndices.value.splice(t, 0, moved)
+        }
+      } else if (fromItem.state === 'played' && toItem.state === 'played') {
+        const f = shuffleHistory.value.indexOf(fromItem.playlistIndex)
+        const t = shuffleHistory.value.indexOf(toItem.playlistIndex)
+        if (f !== -1 && t !== -1) {
+          const [moved] = shuffleHistory.value.splice(f, 1)
+          shuffleHistory.value.splice(t, 0, moved)
+        }
+      }
+    } else {
+      const curTrack = playlist.value[currentIndex.value]
+      const [moved] = playlist.value.splice(fromItem.playlistIndex, 1)
+      playlist.value.splice(toItem.playlistIndex, 0, moved)
+      if (curTrack) {
+        const newCur = playlist.value.indexOf(curTrack)
+        if (newCur !== -1) currentIndex.value = newCur
+      }
     }
   }
 
@@ -473,6 +515,7 @@ export const usePlayerStore = defineStore('player', () => {
     queueDisplayItems,
     addToQueue,
     jumpToQueueIndex,
+    moveQueueItem,
     repeatMode,
     isShuffled,
     playlist,
