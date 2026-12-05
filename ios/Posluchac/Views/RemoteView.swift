@@ -45,6 +45,17 @@ struct RemoteView: View {
             }
         }
         .navigationViewStyle(.stack)
+        .onTapGesture {
+            hideKeyboard()
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Готово") {
+                    hideKeyboard()
+                }
+            }
+        }
     }
 
     private var connectionCard: some View {
@@ -56,6 +67,7 @@ struct RemoteView: View {
                 Spacer()
                 Button {
                     Haptics.click()
+                    hideKeyboard()
                     Task { await vm.scanLanHosts() }
                 } label: {
                     if vm.isScanningLan {
@@ -130,6 +142,7 @@ struct RemoteView: View {
 
             Button {
                 Haptics.click()
+                hideKeyboard()
                 if vm.isRemoteConnected {
                     vm.disconnectRemote()
                 } else {

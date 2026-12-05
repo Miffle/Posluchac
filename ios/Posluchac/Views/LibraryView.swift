@@ -214,9 +214,14 @@ struct LibraryView: View {
             TextField("Поиск треков, исполнителей...", text: $searchText)
                 .foregroundColor(PosluchacColors.textPrimary)
                 .autocorrectionDisabled()
+                .submitLabel(.done)
+                .onSubmit {
+                    hideKeyboard()
+                }
             if !searchText.isEmpty {
                 Button {
                     searchText = ""
+                    hideKeyboard()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundColor(PosluchacColors.textMuted)

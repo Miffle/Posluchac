@@ -82,6 +82,10 @@ export function GetAppVersion() {
   return window['go']['main']['App']['GetAppVersion']();
 }
 
+export function GetAutoStart() {
+  return window['go']['main']['App']['GetAutoStart']();
+}
+
 export function GetCover(arg1) {
   return window['go']['main']['App']['GetCover'](arg1);
 }
@@ -244,6 +248,10 @@ export function SearchLibrary(arg1) {
 
 export function SeekTo(arg1) {
   return window['go']['main']['App']['SeekTo'](arg1);
+}
+
+export function SetAutoStart(arg1) {
+  return window['go']['main']['App']['SetAutoStart'](arg1);
 }
 
 export function SetDiscordRPCEnabled(arg1) {

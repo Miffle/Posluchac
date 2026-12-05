@@ -2,6 +2,7 @@ package com.miffle.posluchac.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -49,9 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,10 +93,19 @@ fun RemoteScreen(vm: MainViewModel) {
     var draggingSeek by remember { mutableStateOf<Float?>(null) }
     var draggingVolume by remember { mutableStateOf<Float?>(null) }
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissKeyboard = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { dismissKeyboard() })
+            }
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -134,7 +151,7 @@ fun RemoteScreen(vm: MainViewModel) {
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
                         )
-                        OutlinedButton(onClick = { vm.discoverPc() }, enabled = !isDiscovering) {
+                        OutlinedButton(onClick = { dismissKeyboard(); vm.discoverPc() }, enabled = !isDiscovering) {
                             if (isDiscovering) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             } else {
@@ -152,7 +169,7 @@ fun RemoteScreen(vm: MainViewModel) {
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(BgTertiary)
-                                    .clickable { vm.selectDiscoveredHost(d) }
+                                    .clickable { dismissKeyboard(); vm.selectDiscoveredHost(d) }
                                     .padding(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -173,6 +190,10 @@ fun RemoteScreen(vm: MainViewModel) {
                             onValueChange = { vm.updateConnectionFields(it, port, pin) },
                             label = { Text("IP-адрес ПК") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Uri,
+                                imeAction = ImeAction.Next
+                            ),
                             modifier = Modifier.weight(1.7f)
                         )
                         OutlinedTextField(
@@ -180,6 +201,16 @@ fun RemoteScreen(vm: MainViewModel) {
                             onValueChange = { vm.updateConnectionFields(host, port, it) },
                             label = { Text("PIN") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    dismissKeyboard()
+                                    vm.connectPc()
+                                }
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -189,7 +220,10 @@ fun RemoteScreen(vm: MainViewModel) {
                     }
 
                     Button(
-                        onClick = { vm.connectPc() },
+                        onClick = {
+                            dismissKeyboard()
+                            vm.connectPc()
+                        },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AccentAmber,
                             contentColor = AccentText

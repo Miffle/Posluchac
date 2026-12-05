@@ -55,9 +55,17 @@ onMounted(async () => {
   await settings.loadSpeedLimits()
   await settings.loadLibraryFolders()
   await settings.loadDiscordRPC()
+  await settings.loadAutoStart()
   await settings.loadLANInfo()
   syncCustomInputs()
 })
+
+async function handleToggleAutoStart(enabled: boolean) {
+  const err = await settings.setAutoStart(enabled)
+  if (err) {
+    dialog.toast(err, 'error')
+  }
+}
 
 async function handleToggleLAN(enabled: boolean) {
   const err = await settings.setLANEnabled(enabled)
@@ -383,6 +391,29 @@ function openGithub() {
               type="checkbox"
               :checked="settings.discordRPCEnabled"
               @change="settings.setDiscordRPC(($event.target as HTMLInputElement).checked)"
+            />
+            <span class="slider round"></span>
+          </label>
+        </div>
+      </section>
+
+      <!-- 5.5 Windows Autostart Section -->
+      <section class="settings-card">
+        <div class="card-header">
+          <div class="card-icon"><SlidersHorizontal :size="18" :stroke-width="1.8" /></div>
+          <div>
+            <h2 class="card-title">{{ t('settings.autostartTitle') }}</h2>
+            <p class="card-desc">{{ t('settings.autostartDesc') }}</p>
+          </div>
+        </div>
+
+        <div class="toggle-row">
+          <span class="toggle-label">{{ t('settings.autostartToggle') }}</span>
+          <label class="switch">
+            <input
+              type="checkbox"
+              :checked="settings.autoStartEnabled"
+              @change="handleToggleAutoStart(($event.target as HTMLInputElement).checked)"
             />
             <span class="slider round"></span>
           </label>

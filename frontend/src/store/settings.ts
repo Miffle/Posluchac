@@ -12,6 +12,8 @@ import {
   ScanLibrary,
   GetDiscordRPCEnabled,
   SetDiscordRPCEnabled,
+  GetAutoStart,
+  SetAutoStart,
   GetLANServerInfo,
   SetLANServerEnabled,
   RegenerateLANPin
@@ -43,6 +45,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const libraryFolders = ref<LibraryFolder[]>([])
   const isScanning = ref<boolean>(false)
   const discordRPCEnabled = ref<boolean>(true)
+  const autoStartEnabled = ref<boolean>(false)
   const lanInfo = ref<LANServerInfo>({
     enabled: false,
     port: 8765,
@@ -70,6 +73,26 @@ export const useSettingsStore = defineStore('settings', () => {
       await SetDiscordRPCEnabled(enabled)
     } catch {
       // ignore
+    }
+  }
+
+  async function loadAutoStart() {
+    try {
+      autoStartEnabled.value = await GetAutoStart()
+    } catch {
+      // ignore
+    }
+  }
+
+  async function setAutoStart(enabled: boolean): Promise<string> {
+    const prev = autoStartEnabled.value
+    autoStartEnabled.value = enabled
+    try {
+      await SetAutoStart(enabled)
+      return ''
+    } catch (e: any) {
+      autoStartEnabled.value = prev
+      return e?.message || String(e)
     }
   }
 
@@ -212,6 +235,7 @@ export const useSettingsStore = defineStore('settings', () => {
     libraryFolders,
     isScanning,
     discordRPCEnabled,
+    autoStartEnabled,
     setLanguage,
     loadDownloadDir,
     openFolder,
@@ -223,6 +247,8 @@ export const useSettingsStore = defineStore('settings', () => {
     rescanLibrary,
     loadDiscordRPC,
     setDiscordRPC,
+    loadAutoStart,
+    setAutoStart,
     lanInfo,
     loadLANInfo,
     setLANEnabled,
