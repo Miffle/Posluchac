@@ -55,19 +55,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
@@ -426,111 +430,154 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                     )
                 } else {
                     var draggedItemId by remember { mutableStateOf<String?>(null) }
-                    var accumulatedDragY by remember { mutableFloatStateOf(0f) }
-                    val itemHeightPx = 150f
+                    var activeDragY by remember { mutableFloatStateOf(0f) }
+                    var itemHeightPx by remember { mutableFloatStateOf(160f) }
+                    val currentQueueItems by rememberUpdatedState(playerState.queueDisplayItems)
 
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(340.dp)
                             .padding(bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(playerState.queueDisplayItems, key = { _, e -> e.track.id }) { idx, entry ->
                             val isPlayed = entry.state == "played"
                             val isCurrent = entry.state == "current"
                             val isDragging = draggedItemId == entry.track.id
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(if (isPlayed) 0.45f else 1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        when {
-                                            isDragging -> SurfaceCard
-                                            isCurrent -> AccentAmber.copy(alpha = 0.16f)
-                                            else -> BgPrimary
-                                        }
-                                    )
-                                    .pointerInput(entry.track.id, playerState.queueDisplayItems) {
-                                        if (!isCurrent) {
-                                            detectDragGesturesAfterLongPress(
-                                                onDragStart = {
-                                                    draggedItemId = entry.track.id
-                                                    accumulatedDragY = 0f
-                                                    Haptics.threshold(context)
-                                                },
-                                                onDragEnd = {
-                                                    draggedItemId = null
-                                                    accumulatedDragY = 0f
-                                                },
-                                                onDragCancel = {
-                                                    draggedItemId = null
-                                                    accumulatedDragY = 0f
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    accumulatedDragY += dragAmount.y
-                                                    val items = playerState.queueDisplayItems
-                                                    val curIdx = items.indexOfFirst { it.track.id == entry.track.id }
-                                                    if (curIdx != -1) {
-                                                        if (accumulatedDragY > itemHeightPx && curIdx < items.lastIndex) {
-                                                            val target = items[curIdx + 1]
-                                                            if (target.state != "current") {
-                                                                vm.moveQueueTrack(entry.track.id, target.track.id)
-                                                                Haptics.threshold(context)
-                                                            }
-                                                            accumulatedDragY = 0f
-                                                        } else if (accumulatedDragY < -itemHeightPx && curIdx > 0) {
-                                                            val target = items[curIdx - 1]
-                                                            if (target.state != "current") {
-                                                                vm.moveQueueTrack(entry.track.id, target.track.id)
-                                                                Haptics.threshold(context)
-                                                            }
-                                                            accumulatedDragY = 0f
-                                                        }
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
-                                    .clickable {
-                                        // Keep queue sheet open while switching tracks
-                                        vm.jumpToQueueTrack(entry.track)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (isCurrent) "▶" else "${idx + 1}.",
-                                    color = if (isCurrent) AccentAmber else TextMuted,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                    modifier = Modifier.padding(end = 10.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        entry.track.title,
-                                        color = if (isCurrent) AccentAmber else TextPrimary,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        entry.track.artist.ifBlank { "Неизвестный исполнитель" },
-                                        color = TextSecondary,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                            val showGapAbove = draggedItemId != null && !isDragging && !isCurrent &&
+                                activeDragY < -itemHeightPx * 0.25f &&
+                                currentQueueItems.indexOfFirst { it.track.id == draggedItemId } == idx + 1
+                            val showGapBelow = draggedItemId != null && !isDragging && !isCurrent &&
+                                activeDragY > itemHeightPx * 0.25f &&
+                                currentQueueItems.indexOfFirst { it.track.id == draggedItemId } == idx - 1
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (showGapAbove) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(18.dp)
+                                            .padding(vertical = 7.dp)
+                                            .background(AccentAmber.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
                                     )
                                 }
-                                if (!isCurrent) {
-                                    Icon(
-                                        Icons.Default.DragHandle,
-                                        contentDescription = "Перетащить",
-                                        tint = TextMuted,
-                                        modifier = Modifier.size(18.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .zIndex(if (isDragging) 10f else 0f)
+                                        .graphicsLayer {
+                                            if (isDragging) {
+                                                translationY = activeDragY
+                                                scaleX = 1.03f
+                                                scaleY = 1.03f
+                                            }
+                                        }
+                                        .onGloballyPositioned { coords ->
+                                            if (coords.size.height > 0) {
+                                                itemHeightPx = coords.size.height.toFloat() + 20f
+                                            }
+                                        }
+                                        .alpha(if (isPlayed && !isDragging) 0.45f else 1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            when {
+                                                isDragging -> SurfaceCard.copy(alpha = 0.95f)
+                                                isCurrent -> AccentAmber.copy(alpha = 0.16f)
+                                                else -> BgPrimary
+                                            }
+                                        )
+                                        // Key ONLY on track.id so pointerInput is NOT cancelled during swaps!
+                                        .pointerInput(entry.track.id) {
+                                            if (!isCurrent) {
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = {
+                                                        draggedItemId = entry.track.id
+                                                        activeDragY = 0f
+                                                        Haptics.threshold(context)
+                                                    },
+                                                    onDragEnd = {
+                                                        draggedItemId = null
+                                                        activeDragY = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        draggedItemId = null
+                                                        activeDragY = 0f
+                                                    },
+                                                    onDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        activeDragY += dragAmount.y
+                                                        val items = currentQueueItems
+                                                        val curIdx = items.indexOfFirst { it.track.id == entry.track.id }
+                                                        val stepThreshold = itemHeightPx * 0.65f
+                                                        if (curIdx != -1) {
+                                                            if (activeDragY > stepThreshold && curIdx < items.lastIndex) {
+                                                                val target = items[curIdx + 1]
+                                                                if (target.state != "current") {
+                                                                    vm.moveQueueTrack(entry.track.id, target.track.id)
+                                                                    activeDragY -= itemHeightPx
+                                                                    Haptics.threshold(context)
+                                                                }
+                                                            } else if (activeDragY < -stepThreshold && curIdx > 0) {
+                                                                val target = items[curIdx - 1]
+                                                                if (target.state != "current") {
+                                                                    vm.moveQueueTrack(entry.track.id, target.track.id)
+                                                                    activeDragY += itemHeightPx
+                                                                    Haptics.threshold(context)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        .clickable {
+                                            // Keep queue sheet open while switching tracks
+                                            vm.jumpToQueueTrack(entry.track)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isCurrent) "▶" else "${idx + 1}.",
+                                        color = if (isCurrent) AccentAmber else TextMuted,
+                                        fontSize = 13.sp,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.padding(end = 10.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            entry.track.title,
+                                            color = if (isCurrent) AccentAmber else TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            entry.track.artist.ifBlank { "Неизвестный исполнитель" },
+                                            color = TextSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (!isCurrent) {
+                                        Icon(
+                                            Icons.Default.DragHandle,
+                                            contentDescription = "Перетащить",
+                                            tint = if (isDragging) AccentAmber else TextMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (showGapBelow) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(18.dp)
+                                            .padding(vertical = 7.dp)
+                                            .background(AccentAmber.copy(alpha = 0.65f), RoundedCornerShape(2.dp))
                                     )
                                 }
                             }
