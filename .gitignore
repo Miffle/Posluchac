@@ -49,4 +49,10 @@ android/.idea/
 android/**/build/
 android/app/libs/*.aar
 
+# iOS build artifacts & generated Xcode project
+ios/Posluchac.xcodeproj/
+ios/Frameworks/*.xcframework/
+ios/build/
+dist-ios/
+
 docs/

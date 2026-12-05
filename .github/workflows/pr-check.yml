@@ -98,3 +98,60 @@ jobs:
           name: android-test-apks
           path: android/app/build/outputs/apk/release/*.apk
           retention-days: 7
+
+  ios-check:
+    name: Validate iOS Build (gomobile + XcodeGen + Unsigned IPA)
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'go.mod'
+          cache: true
+
+      - name: Install XcodeGen & gomobile
+        run: |
+          brew install xcodegen
+          go install golang.org/x/mobile/cmd/gobind@latest
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          echo "$(go env GOPATH)/bin" >> $GITHUB_PATH
+          gomobile init
+
+      - name: Build Go Mobile XCFramework
+        run: |
+          mkdir -p ios/Frameworks
+          gomobile bind -v -target=ios -tags disable_libutp -o ios/Frameworks/PosluchacCore.xcframework ./mobile
+
+      - name: Generate Xcode Project & Build Unsigned App
+        run: |
+          cd ios
+          xcodegen generate
+          xcodebuild -project Posluchac.xcodeproj \
+            -scheme Posluchac \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p dist-ios/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/Posluchac.app dist-ios/Payload/
+          cd dist-ios
+          zip -r Posluchac-ios-test.ipa Payload
+          rm -rf Payload
+
+      - name: Upload Test IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-ipa
+          path: dist-ios/*.ipa
+          retention-days: 7
