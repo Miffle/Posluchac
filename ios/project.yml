@@ -1,0 +1,29 @@
+name: Posluchac
+options:
+  bundleIdPrefix: com.miffle
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "15.0"
+
+targets:
+  Posluchac:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Posluchac
+    dependencies:
+      - framework: Frameworks/PosluchacCore.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.miffle.posluchac
+        MARKETING_VERSION: "1.6.0"
+        CURRENT_PROJECT_VERSION: "10600"
+        INFOPLIST_FILE: Posluchac/Info.plist
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGN_IDENTITY: ""
