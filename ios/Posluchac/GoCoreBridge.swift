@@ -72,6 +72,14 @@ final class GoCoreBridge: ObservableObject {
         #endif
     }
 
+    func deleteSource(id: Int64) -> String {
+        #if canImport(PosluchacCore)
+        return MobileDeleteSource(id)
+        #else
+        return "PosluchacCore not bundled"
+        #endif
+    }
+
     func addFromResultPending(magnetUri: String, title: String) -> PendingTorrent {
         #if canImport(PosluchacCore)
         let raw = MobileAddFromResultPending(magnetUri, title)

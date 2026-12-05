@@ -80,7 +80,7 @@ final class AudioPlayerService: ObservableObject {
     @discardableResult
     func addToQueue(_ track: LocalTrack) -> Bool {
         if playlist.isEmpty || currentIndex < 0 {
-            playQueue([track], 0)
+            playQueue([track], startIndex: 0)
             return true
         }
         if playlist.contains(where: { $0.id == track.id }) {

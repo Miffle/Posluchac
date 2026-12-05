@@ -218,7 +218,9 @@ final class MainViewModel: ObservableObject {
             if isDone && !completingInfoHashes.contains(item.infoHash) {
                 completingInfoHashes.insert(item.infoHash)
                 Task {
-                    _ = await LibraryRepository.shared.importTorrentStagingFiles()
+                    _ = await Task.detached(priority: .userInitiated) {
+                        LibraryRepository.shared.importTorrentStagingFiles()
+                    }.value
                     await Task.detached {
                         GoCoreBridge.shared.removeTorrent(infoHash: item.infoHash, deleteFiles: true)
                     }.value
@@ -237,7 +239,9 @@ final class MainViewModel: ObservableObject {
 
     func refreshLibrary() async {
         isIndexingLibrary = true
-        let updated = await LibraryRepository.shared.scanAndRefresh()
+        let updated = await Task.detached(priority: .userInitiated) {
+            LibraryRepository.shared.scanAndRefresh()
+        }.value
         library = updated
         customFolderName = LibraryRepository.shared.customFolderDisplayName
         isIndexingLibrary = false
@@ -250,7 +254,7 @@ final class MainViewModel: ObservableObject {
     }
 
     func toggleFavourite(track: LocalTrack) async {
-        let updated = await LibraryRepository.shared.toggleFavourite(trackId: track.id)
+        let updated = LibraryRepository.shared.toggleFavourite(trackId: track.id)
         library = updated
         if let refreshed = updated.tracks.first(where: { $0.id == track.id }) {
             player.updateTrackInQueue(refreshed)
@@ -258,7 +262,7 @@ final class MainViewModel: ObservableObject {
     }
 
     func updateTrackMetadata(trackId: String, title: String, artist: String, album: String) async {
-        let updated = await LibraryRepository.shared.updateTrackMetadata(
+        let updated = LibraryRepository.shared.updateTrackMetadata(
             trackId: trackId,
             title: title,
             artist: artist,
@@ -272,17 +276,17 @@ final class MainViewModel: ObservableObject {
 
     func deleteTrack(track: LocalTrack, deleteFile: Bool) async {
         player.removeTrackFromQueue(trackId: track.id)
-        let updated = await LibraryRepository.shared.deleteTrack(trackId: track.id, deleteFile: deleteFile)
+        let updated = LibraryRepository.shared.deleteTrack(trackId: track.id, deleteFile: deleteFile)
         library = updated
     }
 
     func createPlaylist(name: String) async {
-        let updated = await LibraryRepository.shared.createPlaylist(name: name)
+        let updated = LibraryRepository.shared.createPlaylist(name: name)
         library = updated
     }
 
     func addTrackToPlaylist(playlistName: String, trackId: String) async {
-        let updated = await LibraryRepository.shared.addTrackToPlaylist(playlistName: playlistName, trackId: trackId)
+        let updated = LibraryRepository.shared.addTrackToPlaylist(playlistName: playlistName, trackId: trackId)
         library = updated
         statusBanner = "Добавлено в «\(playlistName)»"
     }
