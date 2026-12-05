@@ -401,6 +401,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteLocalTrack(trackId: String, deleteFile: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updatedIdx = libraryRepo.deleteTrack(trackId, deleteFile)
+            _localLibrary.value = updatedIdx
+            withContext(Dispatchers.Main) {
+                localPlayer.removeTrackFromQueue(trackId)
+            }
+        }
+    }
+
     fun jumpToQueueTrack(track: LocalTrack) {
         localPlayer.jumpToQueueTrack(track)
     }

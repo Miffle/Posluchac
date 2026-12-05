@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -42,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -99,6 +101,7 @@ fun LibraryScreen(vm: MainViewModel) {
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var addToPlaylistTrack by remember { mutableStateOf<LocalTrack?>(null) }
     var editingTrack by remember { mutableStateOf<LocalTrack?>(null) }
+    var deletingTrack by remember { mutableStateOf<LocalTrack?>(null) }
     val context = LocalContext.current
 
     val enqueueWithToast: (LocalTrack) -> Unit = { track ->
@@ -574,7 +577,52 @@ fun LibraryScreen(vm: MainViewModel) {
                 ) { Text("Сохранить") }
             },
             dismissButton = {
-                TextButton(onClick = { editingTrack = null }) { Text("Отмена") }
+                Row {
+                    TextButton(onClick = {
+                        deletingTrack = tr
+                        editingTrack = null
+                    }) {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = DangerRed, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Удалить", color = DangerRed)
+                    }
+                    TextButton(onClick = { editingTrack = null }) { Text("Отмена") }
+                }
+            }
+        )
+    }
+
+    // Delete Track Confirmation Dialog
+    deletingTrack?.let { tr ->
+        var deleteFile by remember(tr.id) { mutableStateOf(true) }
+        AlertDialog(
+            onDismissRequest = { deletingTrack = null },
+            title = { Text("Удаление трека") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Удалить «${tr.title}»?", color = TextPrimary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { deleteFile = !deleteFile }
+                    ) {
+                        Checkbox(checked = deleteFile, onCheckedChange = { deleteFile = it })
+                        Text("Также удалить файл с устройства", color = TextSecondary, fontSize = 13.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.deleteLocalTrack(tr.id, deleteFile)
+                        deletingTrack = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed, contentColor = TextPrimary)
+                ) { Text("Удалить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingTrack = null }) { Text("Отмена") }
             }
         )
     }

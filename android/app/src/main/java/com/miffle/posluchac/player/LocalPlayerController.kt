@@ -123,6 +123,21 @@ class LocalPlayerController(private val context: Context) {
         }
     }
 
+    fun removeTrackFromQueue(trackId: String) {
+        val ctrl = controller ?: return
+        val idx = queue.indexOfFirst { it.id == trackId }
+        if (idx == -1) return
+        queue = queue.filterNot { it.id == trackId }
+        if (idx < ctrl.mediaItemCount) {
+            ctrl.removeMediaItem(idx)
+        }
+        if (queue.isEmpty()) {
+            stopAndClear()
+        } else {
+            syncState()
+        }
+    }
+
     fun jumpToQueueTrack(track: LocalTrack) {
         val ctrl = controller ?: return
         val idx = queue.indexOfFirst { it.id == track.id }

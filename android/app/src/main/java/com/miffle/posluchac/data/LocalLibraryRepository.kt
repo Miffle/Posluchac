@@ -58,6 +58,7 @@ class LocalLibraryRepository(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun load(): LocalLibraryIndex {
         val indexed = readRawIndex()
 
@@ -316,6 +317,7 @@ class LocalLibraryRepository(private val context: Context) {
         )
     }
 
+    @Synchronized
     fun saveSyncedPlaylist(playlistName: String, tracks: List<LocalTrack>): LocalLibraryIndex {
         // Read raw index directly without scanning folder to avoid creating duplicate file_* entries
         val current = readRawIndex()
@@ -340,6 +342,7 @@ class LocalLibraryRepository(private val context: Context) {
         return next
     }
 
+    @Synchronized
     fun saveSyncedTrack(track: LocalTrack): LocalLibraryIndex {
         val current = readRawIndex()
         val norm = normalizePath(track.localPath)
@@ -356,6 +359,7 @@ class LocalLibraryRepository(private val context: Context) {
         return next
     }
 
+    @Synchronized
     fun toggleFavourite(trackId: String): LocalLibraryIndex {
         val current = readRawIndex()
         val updated = current.tracks.map { t ->
@@ -368,24 +372,57 @@ class LocalLibraryRepository(private val context: Context) {
         return next
     }
 
+    @Synchronized
     fun updateTrackMetadata(trackId: String, title: String, artist: String, album: String): LocalLibraryIndex {
         val current = readRawIndex()
-        val updated = current.tracks.map { t ->
-            if (t.id == trackId) {
+        val byPath = linkedMapOf<String, LocalTrack>()
+        for (t in current.tracks) {
+            val updated = if (t.id == trackId) {
                 t.copy(
                     title = title.trim().ifBlank { t.title },
                     artist = artist.trim(),
                     album = album.trim()
                 )
             } else t
+            val norm = normalizePath(updated.localPath)
+            if (norm !in byPath || updated.id == trackId) {
+                byPath[norm] = updated
+            }
         }
-        val next = current.copy(tracks = updated)
+        val next = current.copy(tracks = byPath.values.toList())
         runCatching {
             indexFile.writeText(json.encodeToString(LocalLibraryIndex.serializer(), next))
         }
         return next
     }
 
+    @Synchronized
+    fun deleteTrack(trackId: String, deleteFile: Boolean): LocalLibraryIndex {
+        val current = readRawIndex()
+        val target = current.tracks.find { it.id == trackId }
+        if (deleteFile && target != null) {
+            runCatching {
+                if (target.localPath.startsWith("content://")) {
+                    DocumentFile.fromSingleUri(context, Uri.parse(target.localPath))?.delete()
+                } else {
+                    File(target.localPath).delete()
+                }
+            }
+        }
+        val remainingTracks = current.tracks.filterNot { it.id == trackId }
+        val validIds = remainingTracks.map { it.id }.toHashSet()
+        val remainingPlaylists = current.playlists
+            .map { pl -> pl.copy(trackIds = pl.trackIds.filter { it in validIds }) }
+            .filter { it.trackIds.isNotEmpty() }
+
+        val next = current.copy(tracks = remainingTracks, playlists = remainingPlaylists)
+        runCatching {
+            indexFile.writeText(json.encodeToString(LocalLibraryIndex.serializer(), next))
+        }
+        return next
+    }
+
+    @Synchronized
     fun createPlaylist(name: String): LocalLibraryIndex {
         val trimmed = name.trim()
         if (trimmed.isBlank()) return readRawIndex()
@@ -398,6 +435,7 @@ class LocalLibraryRepository(private val context: Context) {
         return next
     }
 
+    @Synchronized
     fun addTrackToPlaylist(playlistName: String, trackId: String): LocalLibraryIndex {
         val current = readRawIndex()
         val updated = current.playlists.map { pl ->
