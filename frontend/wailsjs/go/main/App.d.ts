@@ -54,6 +54,8 @@ export function GetCover(arg1:string):Promise<string>;
 
 export function GetDiscordRPCEnabled():Promise<boolean>;
 
+export function GetAutoStart():Promise<boolean>;
+
 export function GetDownloadDir():Promise<string>;
 
 export function GetFavourites():Promise<Array<library.Track>>;
@@ -131,6 +133,8 @@ export function Search(arg1:string,arg2:string):Promise<Array<search.Result>>;
 export function SearchLibrary(arg1:string):Promise<Array<library.Track>>;
 
 export function SeekTo(arg1:number):Promise<void>;
+
+export function SetAutoStart(arg1:boolean):Promise<void>;
 
 export function SetDiscordRPCEnabled(arg1:boolean):Promise<void>;
 

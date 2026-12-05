@@ -849,6 +849,16 @@ func (a *App) GetDiscordRPCEnabled() bool {
 	return a.discord.IsEnabled()
 }
 
+// GetAutoStart returns true if Windows startup autostart is enabled.
+func (a *App) GetAutoStart() bool {
+	return getAutoStartEnabled()
+}
+
+// SetAutoStart enables or disables Windows startup autostart.
+func (a *App) SetAutoStart(enabled bool) error {
+	return setAutoStartEnabled(enabled)
+}
+
 // SetDiscordRPCEnabled enables or disables Discord Rich Presence and saves the preference.
 func (a *App) SetDiscordRPCEnabled(enabled bool) error {
 	if a.discord != nil {
