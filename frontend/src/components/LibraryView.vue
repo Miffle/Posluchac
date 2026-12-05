@@ -1,6 +1,20 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import {
+  Heart,
+  RefreshCw,
+  Music,
+  User,
+  Users,
+  Play,
+  Pause,
+  Disc3,
+  Tag,
+  ListPlus,
+  Trash2,
+  Search as SearchIcon
+} from 'lucide-vue-next'
+import {
   GetLibrary,
   GetFavourites,
   SearchLibrary,
@@ -343,7 +357,10 @@ watch(filteredArtists, (newArtists) => {
         <div class="tabs">
           <button :class="['tab', { active: tab === 'all' }]" @click="setTab('all')">{{ t('library.allTracks') }}</button>
           <button :class="['tab', { active: tab === 'artists' }]" @click="setTab('artists')">{{ t('library.artists') }}</button>
-          <button :class="['tab', { active: tab === 'favourites' }]" @click="setTab('favourites')">❤️ {{ t('library.favourites') }}</button>
+          <button :class="['tab', { active: tab === 'favourites' }]" @click="setTab('favourites')">
+            <Heart :size="13" :stroke-width="2" :fill="tab === 'favourites' ? 'currentColor' : 'none'" />
+            {{ t('library.favourites') }}
+          </button>
         </div>
       </div>
       <div class="header-right">
@@ -351,18 +368,23 @@ watch(filteredArtists, (newArtists) => {
           {{ playlistsStore.toastMessage }}
         </div>
         <button class="btn btn-ghost btn-sm scan-btn" @click="refreshLibrary" :title="t('library.rescan')">
-          🔄 {{ t('library.rescan') }}
+          <RefreshCw :size="14" :stroke-width="1.8" />
+          <span>{{ t('library.rescan') }}</span>
         </button>
       </div>
     </div>
 
     <div class="search-row">
+      <SearchIcon :size="15" :stroke-width="1.8" class="search-input-icon" />
       <input v-model="query" type="text" :placeholder="t('library.searchPlaceholder')" @input="loadTracks" />
     </div>
 
     <!-- Empty State -->
     <div class="empty-state" v-if="!loading && !tracks.length">
-      <div class="empty-icon">🎵</div>
+      <div class="empty-icon">
+        <Heart v-if="tab === 'favourites'" :size="36" :stroke-width="1.4" />
+        <Music v-else :size="36" :stroke-width="1.4" />
+      </div>
       <p v-if="tab === 'favourites'">{{ t('library.emptyFavourites') }}</p>
       <p v-else>{{ t('library.empty') }}</p>
       <p class="empty-hint" v-if="tab === 'favourites'">
@@ -399,7 +421,7 @@ watch(filteredArtists, (newArtists) => {
                 alt="Avatar"
                 @error="($event.target as HTMLElement).style.display = 'none'"
               />
-              <span v-else class="artist-avatar-placeholder">👤</span>
+              <User v-else :size="16" :stroke-width="1.6" class="artist-avatar-placeholder" />
             </div>
             <div class="artist-meta">
               <div class="artist-name-label" :title="a.name">{{ a.name }}</div>
@@ -420,7 +442,7 @@ watch(filteredArtists, (newArtists) => {
               class="hero-img"
               alt="Artist"
             />
-            <span v-else class="hero-placeholder">👤</span>
+            <User v-else :size="36" :stroke-width="1.4" class="hero-placeholder" />
           </div>
           <div class="artist-hero-info">
             <div class="hero-subtitle">{{ t('library.artistHeader') }}</div>
@@ -434,7 +456,8 @@ watch(filteredArtists, (newArtists) => {
             </div>
             <div class="hero-actions">
               <button class="btn btn-accent btn-play-all" @click="playArtist(selectedArtist)">
-                ▶ {{ t('library.playArtistAll') }}
+                <Play :size="14" :stroke-width="2" fill="currentColor" />
+                <span>{{ t('library.playArtistAll') }}</span>
               </button>
             </div>
           </div>
@@ -456,7 +479,7 @@ watch(filteredArtists, (newArtists) => {
                   alt="Album"
                   @error="($event.target as HTMLElement).style.display = 'none'"
                 />
-                <span v-else class="album-cover-placeholder">💿</span>
+                <Disc3 v-else :size="20" :stroke-width="1.6" class="album-cover-placeholder" />
               </div>
               <div class="album-info">
                 <div class="album-title">{{ album.name }}</div>
@@ -467,7 +490,8 @@ watch(filteredArtists, (newArtists) => {
                 </div>
               </div>
               <button class="btn btn-ghost btn-sm album-play-btn" @click="playAlbum(album.tracks)" :title="t('library.playAlbum')">
-                ▶ {{ t('library.playAlbum') }}
+                <Play :size="13" :stroke-width="2" fill="currentColor" />
+                <span>{{ t('library.playAlbum') }}</span>
               </button>
             </div>
 
@@ -486,7 +510,8 @@ watch(filteredArtists, (newArtists) => {
                   @click.stop="handleTrackPlayClick(track, selectedArtist.tracks)"
                   :title="isTrackPlaying(track) ? t('common.pause') : t('common.play')"
                 >
-                  {{ isTrackPlaying(track) ? '⏸' : '▶' }}
+                  <Pause v-if="isTrackPlaying(track)" :size="12" :stroke-width="2" fill="currentColor" />
+                  <Play v-else :size="12" :stroke-width="2" fill="currentColor" />
                 </button>
                 <div class="track-info">
                   <div class="track-title">{{ track.title || track.fileName }}</div>
@@ -498,13 +523,19 @@ watch(filteredArtists, (newArtists) => {
                     class="fav-btn"
                     :class="{ active: track.favourite }"
                     @click.stop="toggleFav(track)"
-                    :title="track.favourite ? '❤️' : '🤍'"
+                    :title="t('library.favourites')"
                   >
-                    {{ track.favourite ? '❤️' : '🤍' }}
+                    <Heart :size="14" :stroke-width="1.8" :fill="track.favourite ? 'currentColor' : 'none'" />
                   </button>
-                  <button class="action-btn edit-btn" @click.stop="openEditMetadata(track)" :title="t('library.editMetadata')">🏷️</button>
-                  <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">📋+</button>
-                  <button class="del-btn" @click.stop="deleteTrack(track)" :title="t('library.deleteTrack')">🗑</button>
+                  <button class="action-btn edit-btn" @click.stop="openEditMetadata(track)" :title="t('library.editMetadata')">
+                    <Tag :size="14" :stroke-width="1.8" />
+                  </button>
+                  <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">
+                    <ListPlus :size="15" :stroke-width="1.8" />
+                  </button>
+                  <button class="del-btn" @click.stop="deleteTrack(track)" :title="t('library.deleteTrack')">
+                    <Trash2 :size="14" :stroke-width="1.8" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -513,7 +544,7 @@ watch(filteredArtists, (newArtists) => {
       </div>
 
       <div class="empty-state" v-else>
-        <div class="empty-icon">👥</div>
+        <div class="empty-icon"><Users :size="36" :stroke-width="1.4" /></div>
         <p>{{ t('library.noArtists') }}</p>
       </div>
     </div>
@@ -523,7 +554,8 @@ watch(filteredArtists, (newArtists) => {
       <div class="tracks-toolbar">
         <span class="tracks-total">{{ tracks.length }} {{ pluralTracks(tracks.length) }}</span>
         <button class="btn btn-accent btn-sm" @click="playTrackInQueue(tracks[0])" v-if="tracks.length">
-          ▶ {{ t('library.playAll') }}
+          <Play :size="13" :stroke-width="2" fill="currentColor" />
+          <span>{{ t('library.playAll') }}</span>
         </button>
       </div>
 
@@ -542,7 +574,8 @@ watch(filteredArtists, (newArtists) => {
             @click.stop="handleTrackPlayClick(track)"
             :title="isTrackPlaying(track) ? t('common.pause') : t('common.play')"
           >
-            {{ isTrackPlaying(track) ? '⏸' : '▶' }}
+            <Pause v-if="isTrackPlaying(track)" :size="12" :stroke-width="2" fill="currentColor" />
+            <Play v-else :size="12" :stroke-width="2" fill="currentColor" />
           </button>
           <div class="track-cover-thumb-box">
             <img
@@ -552,7 +585,7 @@ watch(filteredArtists, (newArtists) => {
               alt="Cover"
               @error="($event.target as HTMLElement).style.display = 'none'"
             />
-            <span v-else class="track-cover-placeholder">🎵</span>
+            <Music v-else :size="15" :stroke-width="1.6" class="track-cover-placeholder" />
           </div>
           <div class="track-info">
             <div class="track-title">{{ track.title || track.fileName }}</div>
@@ -569,13 +602,19 @@ watch(filteredArtists, (newArtists) => {
               class="fav-btn"
               :class="{ active: track.favourite }"
               @click.stop="toggleFav(track)"
-              :title="track.favourite ? '❤️' : '🤍'"
+              :title="t('library.favourites')"
             >
-              {{ track.favourite ? '❤️' : '🤍' }}
+              <Heart :size="14" :stroke-width="1.8" :fill="track.favourite ? 'currentColor' : 'none'" />
             </button>
-            <button class="action-btn edit-btn" @click.stop="openEditMetadata(track)" :title="t('library.editMetadata')">🏷️</button>
-            <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">📋+</button>
-            <button class="del-btn" @click.stop="deleteTrack(track)" :title="t('library.deleteTrack')">🗑</button>
+            <button class="action-btn edit-btn" @click.stop="openEditMetadata(track)" :title="t('library.editMetadata')">
+              <Tag :size="14" :stroke-width="1.8" />
+            </button>
+            <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">
+              <ListPlus :size="15" :stroke-width="1.8" />
+            </button>
+            <button class="del-btn" @click.stop="deleteTrack(track)" :title="t('library.deleteTrack')">
+              <Trash2 :size="14" :stroke-width="1.8" />
+            </button>
           </div>
         </div>
       </div>
@@ -599,19 +638,25 @@ watch(filteredArtists, (newArtists) => {
 <style scoped>
 .library-view { display: flex; flex-direction: column; gap: 20px; }
 
-.view-header { display: flex; justify-content: space-between; align-items: center; }
-.header-left { display: flex; align-items: center; gap: 20px; }
+.view-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.header-left { display: flex; align-items: center; gap: 22px; }
 .header-right { display: flex; align-items: center; gap: 12px; }
-.view-header h1 { font-size: 24px; font-weight: 700; }
-.scan-btn { display: flex; align-items: center; gap: 6px; }
+.view-header h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.scan-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 12.5px; }
 
 .toast-pill {
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
   font-size: 12px;
   font-weight: 600;
   padding: 4px 12px;
-  border-radius: 12px;
+  border-radius: 6px;
   animation: toast-in 0.15s ease-out;
 }
 
@@ -620,15 +665,58 @@ watch(filteredArtists, (newArtists) => {
   to { opacity: 1; transform: translateY(0); }
 }
 
-.tabs { display: flex; gap: 6px; }
-.tab { padding: 7px 16px; border-radius: 20px; font-size: 13px; font-weight: 600; color: var(--text2); background: var(--surface); transition: all 0.12s; }
+.tabs {
+  display: inline-flex;
+  gap: 2px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  padding: 3px;
+  border-radius: 8px;
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text2);
+  background: transparent;
+  transition: all 0.14s ease;
+}
 .tab:hover { color: var(--text); }
-.tab.active { background: var(--accent); color: #000; }
+.tab.active { background: var(--surface); color: var(--accent); }
 
-.search-row input { width: 100%; }
+.search-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.search-input-icon {
+  position: absolute;
+  left: 13px;
+  color: var(--text3);
+  pointer-events: none;
+}
+.search-row input {
+  width: 100%;
+  padding-left: 38px;
+}
 
-.empty-state { text-align: center; padding: 60px 0; color: var(--text2); }
-.empty-icon { font-size: 52px; margin-bottom: 14px; }
+.empty-state { text-align: center; padding: 64px 0; color: var(--text2); }
+.empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--text3);
+  margin-bottom: 16px;
+}
 .empty-hint { font-size: 13px; margin-top: 8px; opacity: 0.7; max-width: 500px; margin-left: auto; margin-right: auto; line-height: 1.5; }
 .empty-hint code { color: var(--accent); background: var(--bg3); padding: 2px 6px; border-radius: 4px; }
 
@@ -696,8 +784,7 @@ watch(filteredArtists, (newArtists) => {
   object-fit: cover;
 }
 .track-cover-placeholder {
-  font-size: 18px;
-  opacity: 0.7;
+  color: var(--text3);
 }
 
 
@@ -733,19 +820,22 @@ watch(filteredArtists, (newArtists) => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.track-duration { font-size: 13px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.track-duration {
+  font-size: 12.5px;
+  font-family: var(--font-mono);
+  color: var(--text3);
+  font-variant-numeric: tabular-nums;
+}
 
 .play-btn {
   width: 28px;
   height: 28px;
   border-radius: 50%;
   background: var(--accent);
-  color: #000;
+  color: var(--accent-text);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  font-weight: 700;
   opacity: 0;
   transition: opacity 0.12s, transform 0.12s;
   flex-shrink: 0;
@@ -755,16 +845,16 @@ watch(filteredArtists, (newArtists) => {
 }
 .track-row:hover .play-btn { opacity: 1; }
 .track-row.playing .play-btn { opacity: 1; }
-.play-btn:hover { transform: scale(1.12); }
+.play-btn:hover { transform: scale(1.08); }
 
-.track-actions { display: flex; align-items: center; gap: 8px; }
+.track-actions { display: flex; align-items: center; gap: 4px; }
 
 .fav-btn {
-  font-size: 14px;
+  color: var(--text3);
   opacity: 0;
-  padding: 4px;
-  border-radius: 6px;
-  transition: opacity 0.1s, transform 0.1s;
+  padding: 5px;
+  border-radius: 5px;
+  transition: opacity 0.12s, color 0.12s, transform 0.12s;
   background: transparent;
   cursor: pointer;
   border: none;
@@ -772,30 +862,38 @@ watch(filteredArtists, (newArtists) => {
   align-items: center;
   justify-content: center;
 }
-.track-row:hover .fav-btn { opacity: 0.7; }
-.fav-btn:hover { opacity: 1 !important; transform: scale(1.15); }
-.fav-btn.active { opacity: 1 !important; }
+.track-row:hover .fav-btn { opacity: 0.75; }
+.fav-btn:hover { opacity: 1 !important; color: var(--accent); transform: scale(1.1); }
+.fav-btn.active { opacity: 1 !important; color: var(--accent); }
 
 .action-btn {
-  font-size: 13px;
   opacity: 0;
-  padding: 4px 6px;
-  border-radius: 6px;
-  transition: opacity 0.1s, background 0.1s;
+  padding: 5px;
+  border-radius: 5px;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
   background: transparent;
   border: none;
   cursor: pointer;
-  color: var(--text2);
+  color: var(--text3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .track-row:hover .action-btn { opacity: 0.8; }
-.action-btn:hover { opacity: 1 !important; color: var(--accent); background: var(--bg3); }
+.action-btn:hover { opacity: 1 !important; color: var(--text); background: var(--surface2); }
 
 .del-btn {
-  font-size: 14px; opacity: 0; padding: 4px; border-radius: 6px;
-  transition: opacity 0.1s, background 0.1s;
+  opacity: 0;
+  padding: 5px;
+  border-radius: 5px;
+  color: var(--text3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.12s, background 0.12s, color 0.12s;
 }
-.track-row:hover .del-btn { opacity: 0.6; }
-.del-btn:hover { opacity: 1 !important; background: var(--danger); }
+.track-row:hover .del-btn { opacity: 0.7; }
+.del-btn:hover { opacity: 1 !important; background: var(--danger-soft); color: var(--danger); }
 
 /* ─── By Artists Tab Layout ─── */
 .artists-layout {
@@ -910,18 +1008,19 @@ watch(filteredArtists, (newArtists) => {
   display: flex;
   align-items: center;
   gap: 22px;
-  background: linear-gradient(135deg, var(--surface) 0%, var(--bg2) 100%);
+  background: var(--bg2);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 10px;
   padding: 20px 24px;
 }
 .artist-hero-cover {
-  width: 96px;
-  height: 96px;
+  width: 88px;
+  height: 88px;
   border-radius: 50%;
   overflow: hidden;
-  background: var(--surface2);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -933,8 +1032,7 @@ watch(filteredArtists, (newArtists) => {
   object-fit: cover;
 }
 .hero-placeholder {
-  font-size: 42px;
-  opacity: 0.6;
+  color: var(--text3);
 }
 
 .artist-hero-info {
@@ -989,7 +1087,7 @@ watch(filteredArtists, (newArtists) => {
 .album-section {
   background: var(--bg2);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   padding: 16px;
 }
 .album-header {
@@ -1017,8 +1115,7 @@ watch(filteredArtists, (newArtists) => {
   object-fit: cover;
 }
 .album-cover-placeholder {
-  font-size: 20px;
-  opacity: 0.7;
+  color: var(--text3);
 }
 .album-info {
   flex: 1;
