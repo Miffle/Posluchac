@@ -3,6 +3,7 @@ package com.miffle.posluchac.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -423,6 +425,10 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                         modifier = Modifier.padding(bottom = 24.dp)
                     )
                 } else {
+                    var draggedItemId by remember { mutableStateOf<String?>(null) }
+                    var accumulatedDragY by remember { mutableFloatStateOf(0f) }
+                    val itemHeightPx = 150f
+
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -430,15 +436,64 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                             .padding(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        itemsIndexed(playerState.queueDisplayItems) { idx, entry ->
+                        itemsIndexed(playerState.queueDisplayItems, key = { _, e -> e.track.id }) { idx, entry ->
                             val isPlayed = entry.state == "played"
                             val isCurrent = entry.state == "current"
+                            val isDragging = draggedItemId == entry.track.id
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .alpha(if (isPlayed) 0.45f else 1f)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isCurrent) AccentAmber.copy(alpha = 0.16f) else BgPrimary)
+                                    .background(
+                                        when {
+                                            isDragging -> SurfaceCard
+                                            isCurrent -> AccentAmber.copy(alpha = 0.16f)
+                                            else -> BgPrimary
+                                        }
+                                    )
+                                    .pointerInput(entry.track.id, playerState.queueDisplayItems) {
+                                        if (!isCurrent) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    draggedItemId = entry.track.id
+                                                    accumulatedDragY = 0f
+                                                    Haptics.threshold(context)
+                                                },
+                                                onDragEnd = {
+                                                    draggedItemId = null
+                                                    accumulatedDragY = 0f
+                                                },
+                                                onDragCancel = {
+                                                    draggedItemId = null
+                                                    accumulatedDragY = 0f
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    accumulatedDragY += dragAmount.y
+                                                    val items = playerState.queueDisplayItems
+                                                    val curIdx = items.indexOfFirst { it.track.id == entry.track.id }
+                                                    if (curIdx != -1) {
+                                                        if (accumulatedDragY > itemHeightPx && curIdx < items.lastIndex) {
+                                                            val target = items[curIdx + 1]
+                                                            if (target.state != "current") {
+                                                                vm.moveQueueTrack(entry.track.id, target.track.id)
+                                                                Haptics.threshold(context)
+                                                            }
+                                                            accumulatedDragY = 0f
+                                                        } else if (accumulatedDragY < -itemHeightPx && curIdx > 0) {
+                                                            val target = items[curIdx - 1]
+                                                            if (target.state != "current") {
+                                                                vm.moveQueueTrack(entry.track.id, target.track.id)
+                                                                Haptics.threshold(context)
+                                                            }
+                                                            accumulatedDragY = 0f
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
                                     .clickable {
                                         // Keep queue sheet open while switching tracks
                                         vm.jumpToQueueTrack(entry.track)
@@ -468,6 +523,14 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                                         fontSize = 12.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (!isCurrent) {
+                                    Icon(
+                                        Icons.Default.DragHandle,
+                                        contentDescription = "Перетащить",
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }

@@ -148,6 +148,22 @@ class LocalPlayerController(private val context: Context) {
         }
     }
 
+    fun moveQueueItem(fromTrackId: String, toTrackId: String) {
+        val ctrl = controller ?: return
+        if (fromTrackId == toTrackId) return
+        val fromIdx = queue.indexOfFirst { it.id == fromTrackId }
+        val toIdx = queue.indexOfFirst { it.id == toTrackId }
+        if (fromIdx == -1 || toIdx == -1 || fromIdx == toIdx) return
+        if (fromIdx >= ctrl.mediaItemCount || toIdx >= ctrl.mediaItemCount) return
+
+        val mutable = queue.toMutableList()
+        val moved = mutable.removeAt(fromIdx)
+        mutable.add(toIdx, moved)
+        queue = mutable
+        ctrl.moveMediaItem(fromIdx, toIdx)
+        syncState()
+    }
+
     fun togglePlayPause() {
         val ctrl = controller ?: return
         if (ctrl.isPlaying) ctrl.pause() else ctrl.play()

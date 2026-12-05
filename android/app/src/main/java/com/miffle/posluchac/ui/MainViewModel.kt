@@ -415,6 +415,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         localPlayer.jumpToQueueTrack(track)
     }
 
+    fun moveQueueTrack(fromTrackId: String, toTrackId: String) {
+        localPlayer.moveQueueItem(fromTrackId, toTrackId)
+    }
+
     fun openFullPlayer() {
         _showFullPlayer.value = true
     }

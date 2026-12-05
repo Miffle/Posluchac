@@ -67,4 +67,9 @@ object Haptics {
     fun click(context: Context) {
         vibrateOnce(context, 12L, 100)
     }
+
+    /** Light 10% threshold tick indicating swipe/drag is armed. */
+    fun threshold(context: Context) {
+        vibrateOnce(context, 8L, 85)
+    }
 }

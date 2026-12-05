@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -689,7 +690,9 @@ private fun TrackItemCard(
     onEditTags: () -> Unit,
     onAddToPlaylist: () -> Unit
 ) {
+    val context = LocalContext.current
     val dismissState = rememberSwipeToDismissBoxState(
+        positionalThreshold = { totalDistance -> totalDistance * 0.10f },
         confirmValueChange = { value ->
             when (value) {
                 SwipeToDismissBoxValue.StartToEnd -> onAddToQueue()
@@ -699,6 +702,15 @@ private fun TrackItemCard(
             false // Snap back without removing row
         }
     )
+
+    var prevTarget by remember { mutableStateOf(SwipeToDismissBoxValue.Settled) }
+    LaunchedEffect(dismissState.targetValue) {
+        val currentTarget = dismissState.targetValue
+        if (currentTarget != SwipeToDismissBoxValue.Settled && prevTarget == SwipeToDismissBoxValue.Settled) {
+            Haptics.threshold(context)
+        }
+        prevTarget = currentTarget
+    }
 
     SwipeToDismissBox(
         state = dismissState,
