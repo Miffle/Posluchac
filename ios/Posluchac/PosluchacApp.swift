@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct PosluchacApp: App {
@@ -29,7 +30,6 @@ struct PosluchacApp: App {
 private struct MainContentView: View {
     @ObservedObject var vm: MainViewModel
     @ObservedObject var player: AudioPlayerService
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -93,6 +93,9 @@ private struct MainContentView: View {
         .sheet(isPresented: $vm.isFullPlayerPresented) {
             FullPlayerView(vm: vm, player: player)
         }
+        .sheet(item: $vm.downloadedUpdateIpa) { item in
+            ShareSheet(activityItems: [item.url])
+        }
         .alert(
             "Доступно обновление \(vm.updateInfo?.version ?? "")",
             isPresented: Binding(
@@ -100,9 +103,17 @@ private struct MainContentView: View {
                 set: { if !$0 { vm.updateInfo = nil } }
             )
         ) {
+            if vm.isTrollStoreAvailable {
+                Button("Установить через TrollStore") {
+                    if let info = vm.updateInfo {
+                        vm.openUpdateInTrollStore(info)
+                    }
+                    vm.updateInfo = nil
+                }
+            }
             Button("Скачать .ipa") {
-                if let str = vm.updateInfo?.downloadUrl, let url = URL(string: str) {
-                    openURL(url)
+                if let info = vm.updateInfo {
+                    Task { await vm.downloadUpdateIpa(info) }
                 }
                 vm.updateInfo = nil
             }
@@ -113,6 +124,21 @@ private struct MainContentView: View {
             Text(vm.updateInfo?.notes ?? "Доступна новая версия Posluchac для iOS.")
         }
     }
+}
+
+struct IdentifiableURL: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct ShareSheet: UIViewControllerRepresentable {
+    let activityItems: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 private struct MiniPlayerBar: View {

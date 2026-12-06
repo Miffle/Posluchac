@@ -53,6 +53,7 @@ final class MainViewModel: ObservableObject {
 
     // Updater
     @Published var updateInfo: UpdateInfo? = nil
+    @Published var downloadedUpdateIpa: IdentifiableURL? = nil
 
     let player = AudioPlayerService.shared
     private let lanClient = LanRemoteClient()
@@ -367,7 +368,7 @@ final class MainViewModel: ObservableObject {
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return }
             let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
             let remoteVersion = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-            let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.5.2"
+            let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
             guard isVersionNewer(remoteVersion, than: currentVersion) else { return }
             if let ipaAsset = release.assets.first(where: { $0.name.lowercased().hasSuffix(".ipa") }) {
                 updateInfo = UpdateInfo(
@@ -378,6 +379,37 @@ final class MainViewModel: ObservableObject {
             }
         } catch {
             // Silent fail for offline usage
+        }
+    }
+
+    var isTrollStoreAvailable: Bool {
+        guard let url = URL(string: "apple-magnifier://") else { return false }
+        return UIApplication.shared.canOpenURL(url)
+    }
+
+    func openUpdateInTrollStore(_ info: UpdateInfo) {
+        let encoded = info.downloadUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? info.downloadUrl
+        guard let trollUrl = URL(string: "apple-magnifier://install?url=\(encoded)") else { return }
+        UIApplication.shared.open(trollUrl)
+    }
+
+    func downloadUpdateIpa(_ info: UpdateInfo) async {
+        guard let url = URL(string: info.downloadUrl) else { return }
+        statusBanner = "Скачивание Posluchac v\(info.version)..."
+        do {
+            let (tempURL, resp) = try await URLSession.shared.download(from: url)
+            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                statusBanner = "Ошибка загрузки: HTTP \(http.statusCode)"
+                return
+            }
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            let dest = docs.appendingPathComponent("Posluchac-v\(info.version).ipa")
+            try? FileManager.default.removeItem(at: dest)
+            try FileManager.default.moveItem(at: tempURL, to: dest)
+            statusBanner = "Сохранено в Файлы: Posluchac-v\(info.version).ipa"
+            downloadedUpdateIpa = IdentifiableURL(url: dest)
+        } catch {
+            statusBanner = "Ошибка загрузки: \(error.localizedDescription)"
         }
     }
 
