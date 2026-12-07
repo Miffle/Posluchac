@@ -27,6 +27,8 @@ data class GitHubAsset(
 data class GitHubRelease(
     @SerialName("tag_name") val tagName: String = "",
     val body: String = "",
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
     val assets: List<GitHubAsset> = emptyList()
 )
 
@@ -41,7 +43,8 @@ data class AppUpdateInfo(
 )
 
 object AppUpdater {
-    private const val RELEASES_API = "https://api.github.com/repos/Miffle/Posluchac/releases/latest"
+    private const val RELEASES_LATEST_API = "https://api.github.com/repos/Miffle/Posluchac/releases/latest"
+    private const val RELEASES_LIST_API = "https://api.github.com/repos/Miffle/Posluchac/releases?per_page=10"
     private val json = Json { ignoreUnknownKeys = true }
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -56,11 +59,12 @@ object AppUpdater {
         }.getOrDefault("1.5.0")
     }
 
-    suspend fun checkForUpdates(context: Context): Result<AppUpdateInfo> = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdates(context: Context, includePrerelease: Boolean = false): Result<AppUpdateInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val current = getCurrentVersion(context)
+            val targetUrl = if (includePrerelease) RELEASES_LIST_API else RELEASES_LATEST_API
             val req = Request.Builder()
-                .url(RELEASES_API)
+                .url(targetUrl)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "Posluchac-Android/$current")
                 .get()
@@ -69,7 +73,13 @@ object AppUpdater {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("GitHub API HTTP ${resp.code}")
                 val raw = resp.body?.string() ?: error("Пустой ответ GitHub")
-                val release = json.decodeFromString<GitHubRelease>(raw)
+                val release = if (includePrerelease) {
+                    json.decodeFromString<List<GitHubRelease>>(raw)
+                        .firstOrNull { !it.draft }
+                        ?: error("Релизы не найдены")
+                } else {
+                    json.decodeFromString<GitHubRelease>(raw)
+                }
                 val latest = release.tagName.trimStart('v', 'V').trim()
 
                 val apkAssets = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }

@@ -136,5 +136,7 @@ struct GitHubRelease: Codable {
     let tag_name: String
     let body: String?
     let html_url: String?
+    let draft: Bool?
+    let prerelease: Bool?
     let assets: [GitHubAsset]
 }

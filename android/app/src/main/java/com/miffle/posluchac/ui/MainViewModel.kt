@@ -135,6 +135,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isCheckingUpdate = MutableStateFlow(false)
     val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
 
+    private val prefs = app.getSharedPreferences("posluchac_prefs", android.content.Context.MODE_PRIVATE)
+    private val _betaUpdatesEnabled = MutableStateFlow(prefs.getBoolean("beta_updates_enabled", false))
+    val betaUpdatesEnabled: StateFlow<Boolean> = _betaUpdatesEnabled.asStateFlow()
+
+    fun setBetaUpdatesEnabled(enabled: Boolean) {
+        _betaUpdatesEnabled.value = enabled
+        prefs.edit().putBoolean("beta_updates_enabled", enabled).apply()
+    }
+
     private val _updateDownloadProgress = MutableStateFlow<Float?>(null)
     val updateDownloadProgress: StateFlow<Float?> = _updateDownloadProgress.asStateFlow()
 
@@ -371,14 +380,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun handleShareDeepLink(rawUrl: String) {
         viewModelScope.launch(Dispatchers.IO) {
             _updateStatusMessage.value = "Загрузка трека по ссылке..."
-            val res = goCore.downloadSharedTrack(rawUrl)
+            val res = GoCoreBridge.downloadSharedTrack(rawUrl)
             val err = res.optString("error", "")
             if (err.isNotBlank()) {
                 _updateStatusMessage.value = "Ошибка ссылки: $err"
             } else {
                 val title = res.optString("title", "").ifBlank { res.optString("filePath", "Трек") }
                 _updateStatusMessage.value = "Скачивание начато: $title"
-                refreshDownloads()
+                _downloads.value = GoCoreBridge.getProgress()
             }
         }
     }
@@ -592,7 +601,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isCheckingUpdate.value = true
             if (manual) _updateStatusMessage.value = null
-            val res = AppUpdater.checkForUpdates(getApplication())
+            val res = AppUpdater.checkForUpdates(getApplication(), _betaUpdatesEnabled.value)
             res.onSuccess { info ->
                 if (info.hasUpdate) {
                     _updateInfo.value = info
