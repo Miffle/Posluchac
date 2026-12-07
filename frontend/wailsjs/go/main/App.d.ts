@@ -155,3 +155,17 @@ export function SyncSources():Promise<void>;
 export function ToggleFavourite(arg1:number):Promise<void>;
 
 export function UpdateTrackMetadata(arg1:number,arg2:string,arg3:string,arg4:string,arg5:number,arg6:string,arg7:boolean):Promise<library.Track>;
+
+export function BuildShareLink(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
+export function ClearTorrentCache():Promise<number>;
+
+export function ConsumePendingDeepLink():Promise<boolean>;
+
+export function GetCacheStats():Promise<torrent.CacheStats>;
+
+export function HandleDeepLink(arg1:string):Promise<void>;
+
+export function RestoreTrack(arg1:string,arg2:string,arg3:number):Promise<void>;
+
+export function SetCacheLimitMB(arg1:number):Promise<void>;

@@ -138,4 +138,20 @@ final class GoCoreBridge: ObservableObject {
         MobileCancelPendingTorrent(infoHash)
         #endif
     }
+
+    func downloadSharedTrack(rawURL: String) -> String? {
+        #if canImport(PosluchacCore)
+        let jsonStr = MobileDownloadSharedTrack(rawURL)
+        guard let data = jsonStr.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return "Не удалось разобрать ответ Go-моста"
+        }
+        if let err = obj["error"] as? String, !err.isEmpty {
+            return err
+        }
+        return nil
+        #else
+        return "Go core framework not bundled"
+        #endif
+    }
 }

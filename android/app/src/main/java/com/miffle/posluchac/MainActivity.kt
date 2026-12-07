@@ -108,7 +108,11 @@ class MainActivity : ComponentActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             intent.data?.let { uri ->
-                viewModel.playExternalUri(uri)
+                if (uri.scheme.equals("posluchac", ignoreCase = true)) {
+                    viewModel.handleShareDeepLink(uri.toString())
+                } else {
+                    viewModel.playExternalUri(uri)
+                }
             }
         }
     }

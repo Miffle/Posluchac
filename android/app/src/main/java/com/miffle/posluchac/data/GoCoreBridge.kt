@@ -93,4 +93,10 @@ object GoCoreBridge {
             cls.getMethod("cancelPendingTorrent", String::class.java).invoke(null, infoHash)
         }
     }
+
+    fun downloadSharedTrack(rawUrl: String): JSONObject {
+        val cls = mobileClass ?: return JSONObject().put("error", "Go core AAR not bundled")
+        val raw = cls.getMethod("downloadSharedTrack", String::class.java).invoke(null, rawUrl) as? String ?: "{}"
+        return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
+    }
 }

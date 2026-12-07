@@ -19,7 +19,8 @@ import {
   MicVocal,
   ListMusic,
   X,
-  GripVertical
+  GripVertical,
+  Share2
 } from 'lucide-vue-next'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
@@ -148,6 +149,15 @@ async function handleSaveTrack() {
     dialog.toast(err?.message || String(err), 'error')
   }
 }
+
+async function handleShareTrack() {
+  try {
+    await player.shareCurrentTrack()
+    dialog.toast(t('player.toastShareCopied'), 'success')
+  } catch (err: any) {
+    dialog.toast(err?.message || String(err), 'error')
+  }
+}
 </script>
 
 <template>
@@ -203,6 +213,15 @@ async function handleSaveTrack() {
         <Loader2 v-if="player.isSavingTrack" :size="15" :stroke-width="2" class="btn-spinner" />
         <Check v-else-if="player.isCurrentSaved" :size="16" :stroke-width="2.2" />
         <BookmarkPlus v-else :size="16" :stroke-width="1.8" />
+      </button>
+
+      <button
+        v-if="player.status.track && player.status.track.infoHash && player.status.track.infoHash !== 'local'"
+        class="save-stream-btn can-save"
+        @click="handleShareTrack"
+        :title="t('player.shareTrackBtn')"
+      >
+        <Share2 :size="15" :stroke-width="1.8" />
       </button>
     </div>
 

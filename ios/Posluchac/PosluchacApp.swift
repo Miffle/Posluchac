@@ -21,7 +21,11 @@ struct PosluchacApp: App {
             MainContentView(vm: vm, player: vm.player)
                 .preferredColorScheme(.dark)
                 .onOpenURL { url in
-                    Task { await vm.openExternalAudioFile(url) }
+                    if url.scheme?.lowercased() == "posluchac" {
+                        Task { await vm.handleShareDeepLink(url) }
+                    } else {
+                        Task { await vm.openExternalAudioFile(url) }
+                    }
                 }
         }
     }

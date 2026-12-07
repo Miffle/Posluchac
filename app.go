@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anacrolix/torrent/metainfo"
@@ -26,6 +27,7 @@ import (
 	"github.com/user/torrent-player/internal/lyrics"
 	"github.com/user/torrent-player/internal/metadata"
 	"github.com/user/torrent-player/internal/search"
+	"github.com/user/torrent-player/internal/share"
 	"github.com/user/torrent-player/internal/sources"
 	torrentpkg "github.com/user/torrent-player/internal/torrent"
 	"github.com/user/torrent-player/internal/updater"
@@ -47,9 +49,11 @@ type App struct {
 	hotkeys      *hotkeys.Manager
 	discord      *discord.Client
 	lanServer    *lan.Server
-	dataDir      string
-	downloadDir  string
-	readySources chan struct{}
+	dataDir         string
+	downloadDir     string
+	readySources    chan struct{}
+	deepLinkMu      sync.Mutex
+	pendingDeepLink string
 }
 
 func NewApp() *App {
@@ -115,6 +119,8 @@ func (a *App) startup(ctx context.Context) {
 	a.engine, err = torrentpkg.NewEngine(cacheDir, dlDir, sqlDB)
 	if err != nil {
 		fmt.Println("torrent engine error:", err)
+	} else {
+		go a.engine.EnforceCacheLimit("")
 	}
 
 	a.player, err = audio.NewPlayer()
@@ -142,6 +148,9 @@ func (a *App) startup(ctx context.Context) {
 
 	// Start global media hotkeys listener (Fn+F7/F8/F9 etc.)
 	a.hotkeys = hotkeys.Start(a.ctx)
+
+	// Register posluchac:// URI protocol for browser-to-app deep links (non-fatal)
+	_ = registerURLProtocol()
 
 	// Load Discord RPC preferences from app_settings
 	if sqlDB != nil {
@@ -712,7 +721,134 @@ func (a *App) SetTorrentSpeedLimits(downloadKBps, uploadKBps int) error {
 // ─── Playback ────────────────────────────────────────────────────────────────
 
 // PlayTrack streams and plays a file from a torrent or local disk file.
+// SetInitialDeepLink stores a posluchac:// URI passed on cold start.
+func (a *App) SetInitialDeepLink(rawURL string) {
+	a.deepLinkMu.Lock()
+	a.pendingDeepLink = strings.TrimSpace(rawURL)
+	a.deepLinkMu.Unlock()
+}
+
+// ConsumePendingDeepLink returns and clears any cold-start deep link, then opens it.
+func (a *App) ConsumePendingDeepLink() bool {
+	a.deepLinkMu.Lock()
+	u := a.pendingDeepLink
+	a.pendingDeepLink = ""
+	a.deepLinkMu.Unlock()
+	if u == "" {
+		return false
+	}
+	go func() {
+		_ = a.HandleDeepLink(u)
+	}()
+	return true
+}
+
+// BuildShareLink creates a web share URL for a torrent track.
+func (a *App) BuildShareLink(infoHash, filePath, artist, title string) (string, error) {
+	return share.BuildWebURL(share.Payload{
+		InfoHash: infoHash,
+		FilePath: filePath,
+		Artist:   artist,
+		Title:    title,
+	})
+}
+
+// HandleDeepLink parses a posluchac:// or https:// share URL, streams/caches the single track,
+// and notifies the frontend queue.
+func (a *App) HandleDeepLink(rawURL string) error {
+	payload, err := share.ParseLink(rawURL)
+	if err != nil {
+		return err
+	}
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "deeplink:opening", payload)
+	}
+
+	targetPath := payload.FilePath
+	if err := a.PlayTrack(payload.InfoHash, targetPath); err != nil {
+		// Torrent not yet in engine — fetch metadata as pending and retry once
+		if a.engine == nil {
+			if a.ctx != nil {
+				runtime.EventsEmit(a.ctx, "deeplink:error", err.Error())
+			}
+			return err
+		}
+		magnet := "magnet:?xt=urn:btih:" + payload.InfoHash
+		_, files, addErr := a.engine.AddMagnetPending(magnet)
+		if addErr != nil {
+			if a.ctx != nil {
+				runtime.EventsEmit(a.ctx, "deeplink:error", addErr.Error())
+			}
+			return addErr
+		}
+		targetBase := filepath.Base(payload.FilePath)
+		for _, f := range files {
+			if f.Path == payload.FilePath || filepath.Base(f.Path) == targetBase {
+				targetPath = f.Path
+				break
+			}
+		}
+		if playErr := a.PlayTrack(payload.InfoHash, targetPath); playErr != nil {
+			if a.ctx != nil {
+				runtime.EventsEmit(a.ctx, "deeplink:error", playErr.Error())
+			}
+			return playErr
+		}
+	}
+
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "deeplink:opened", map[string]string{
+			"infoHash": payload.InfoHash,
+			"filePath": targetPath,
+			"fileName": filepath.Base(targetPath),
+			"artist":   payload.Artist,
+			"title":    payload.Title,
+		})
+	}
+	return nil
+}
+
+// GetCacheStats returns current torrent cache size and configured limit in MB.
+func (a *App) GetCacheStats() torrentpkg.CacheStats {
+	if a.engine == nil {
+		return torrentpkg.CacheStats{}
+	}
+	return a.engine.GetCacheStats()
+}
+
+// SetCacheLimitMB sets the maximum torrent cache size in MB (0 = unlimited).
+func (a *App) SetCacheLimitMB(limitMB int) error {
+	if a.engine == nil {
+		return fmt.Errorf("torrent engine not initialized")
+	}
+	return a.engine.SetCacheLimitMB(limitMB)
+}
+
+// ClearTorrentCache deletes inactive cached files and returns freed bytes.
+func (a *App) ClearTorrentCache() (int64, error) {
+	if a.engine == nil {
+		return 0, fmt.Errorf("torrent engine not initialized")
+	}
+	activeHash := ""
+	if a.player != nil {
+		if st := a.player.Status(); st.Track != nil {
+			activeHash = st.Track.InfoHash
+		}
+	}
+	return a.engine.ClearCache(activeHash)
+}
+
+// PlayTrack streams or plays a file from torrent cache or local disk.
 func (a *App) PlayTrack(infoHash, filePath string) error {
+	return a.openAndLoadTrack(infoHash, filePath, false, 0)
+}
+
+// RestoreTrack loads a previously played track at positionSec in a paused state.
+func (a *App) RestoreTrack(infoHash, filePath string, positionSec float64) error {
+	return a.openAndLoadTrack(infoHash, filePath, true, positionSec)
+}
+
+func (a *App) openAndLoadTrack(infoHash, filePath string, paused bool, positionSec float64) error {
 	var r io.ReadSeekCloser
 	var err error
 
@@ -799,22 +935,32 @@ func (a *App) PlayTrack(infoHash, filePath string) error {
 		CoverPath: coverPath,
 	}
 
-	playErr := a.player.Play(r, ext, track)
+	var playErr error
+	if paused {
+		playErr = a.player.LoadPaused(r, ext, track, positionSec)
+	} else {
+		playErr = a.player.Play(r, ext, track)
+	}
 	if playErr == nil {
-		go func(dp string, tr audio.TrackInfo) {
-			var st audio.Status
-			for i := 0; i < 15; i++ {
-				time.Sleep(150 * time.Millisecond)
-				st = a.player.Status()
-				if st.DurationSec > 0 {
-					break
+		if a.engine != nil {
+			go a.engine.EnforceCacheLimit(infoHash)
+		}
+		if !paused {
+			go func(dp string, tr audio.TrackInfo) {
+				var st audio.Status
+				for i := 0; i < 15; i++ {
+					time.Sleep(150 * time.Millisecond)
+					st = a.player.Status()
+					if st.DurationSec > 0 {
+						break
+					}
 				}
-			}
-			if st.DurationSec > 0 && a.library != nil {
-				_ = a.library.UpdateTrackDurationByPath(dp, st.DurationSec)
-			}
-			a.updateDiscordActivity(&tr, st.PositionSec, st.DurationSec)
-		}(diskPath, track)
+				if st.DurationSec > 0 && a.library != nil {
+					_ = a.library.UpdateTrackDurationByPath(dp, st.DurationSec)
+				}
+				a.updateDiscordActivity(&tr, st.PositionSec, st.DurationSec)
+			}(diskPath, track)
+		}
 	}
 
 	return playErr

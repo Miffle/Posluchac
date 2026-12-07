@@ -19,6 +19,12 @@ var assets embed.FS
 
 func main() {
 	app := NewApp()
+	for _, arg := range os.Args[1:] {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(arg)), "posluchac://") {
+			app.SetInitialDeepLink(arg)
+			break
+		}
+	}
 
 	// quit is closed by the tray "Выйти" menu item to trigger a real shutdown.
 	quit := make(chan struct{})
@@ -31,6 +37,14 @@ func main() {
 			UniqueId: "posluchac-music-player-single-instance-lock",
 			OnSecondInstanceLaunch: func(secondInstanceData options.SecondInstanceData) {
 				app.showMainWindow()
+				for _, arg := range secondInstanceData.Args {
+					if strings.HasPrefix(strings.ToLower(strings.TrimSpace(arg)), "posluchac://") {
+						go func(u string) {
+							_ = app.HandleDeepLink(u)
+						}(arg)
+						break
+					}
+				}
 			},
 		},
 		AssetServer: &assetserver.Options{

@@ -368,6 +368,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun handleShareDeepLink(rawUrl: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _updateStatusMessage.value = "Загрузка трека по ссылке..."
+            val res = goCore.downloadSharedTrack(rawUrl)
+            val err = res.optString("error", "")
+            if (err.isNotBlank()) {
+                _updateStatusMessage.value = "Ошибка ссылки: $err"
+            } else {
+                val title = res.optString("title", "").ifBlank { res.optString("filePath", "Трек") }
+                _updateStatusMessage.value = "Скачивание начато: $title"
+                refreshDownloads()
+            }
+        }
+    }
+
     fun playExternalUri(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val track = libraryRepo.buildTrackFromUri(uri)

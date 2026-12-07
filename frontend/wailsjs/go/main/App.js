@@ -293,3 +293,31 @@ export function ToggleFavourite(arg1) {
 export function UpdateTrackMetadata(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
   return window['go']['main']['App']['UpdateTrackMetadata'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
 }
+
+export function BuildShareLink(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['BuildShareLink'](arg1, arg2, arg3, arg4);
+}
+
+export function ClearTorrentCache() {
+  return window['go']['main']['App']['ClearTorrentCache']();
+}
+
+export function ConsumePendingDeepLink() {
+  return window['go']['main']['App']['ConsumePendingDeepLink']();
+}
+
+export function GetCacheStats() {
+  return window['go']['main']['App']['GetCacheStats']();
+}
+
+export function HandleDeepLink(arg1) {
+  return window['go']['main']['App']['HandleDeepLink'](arg1);
+}
+
+export function RestoreTrack(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RestoreTrack'](arg1, arg2, arg3);
+}
+
+export function SetCacheLimitMB(arg1) {
+  return window['go']['main']['App']['SetCacheLimitMB'](arg1);
+}

@@ -425,6 +425,19 @@ final class MainViewModel: ObservableObject {
         return false
     }
 
+    func handleShareDeepLink(_ url: URL) async {
+        activeTab = .downloads
+        let raw = url.absoluteString
+        let err: String? = await Task.detached(priority: .userInitiated) {
+            GoCoreBridge.shared.downloadSharedTrack(rawURL: raw)
+        }.value
+        if let err {
+            torrentErrorMessage = err
+        } else {
+            await refreshDownloads()
+        }
+    }
+
     func openExternalAudioFile(_ url: URL) async {
         let _ = url.startAccessingSecurityScopedResource()
         defer { url.stopAccessingSecurityScopedResource() }

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { GetStatus, Pause, Stop, SeekTo, SetVolume, PlayTrack, IsCurrentTrackSaved, SaveCurrentStreamedTrack } from '../../wailsjs/go/main/App'
+import { GetStatus, Pause, Stop, SeekTo, SetVolume, PlayTrack, RestoreTrack, IsCurrentTrackSaved, SaveCurrentStreamedTrack, ConsumePendingDeepLink, BuildShareLink } from '../../wailsjs/go/main/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { useDialogStore } from './dialog'
 
@@ -92,6 +92,53 @@ export const usePlayerStore = defineStore('player', () => {
   let pollInterval: ReturnType<typeof setInterval> | null = null
   let lastState = 'stopped'
   let volumeInitialized = false
+  let sessionRestored = false
+  let sessionSaveTick = 0
+
+  const SESSION_STORAGE_KEY = 'posluchac_playback_session'
+
+  function savePlaybackSession() {
+    try {
+      if (playlist.value.length === 0 || currentIndex.value < 0) {
+        return
+      }
+      const payload = {
+        playlist: playlist.value,
+        currentIndex: currentIndex.value,
+        positionSec: status.value.positionSec || 0,
+        repeatMode: repeatMode.value,
+      }
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload))
+    } catch { /* ignore quota/serialization errors */ }
+  }
+
+  async function restorePlaybackSession() {
+    if (sessionRestored) return
+    sessionRestored = true
+    try {
+      const raw = localStorage.getItem(SESSION_STORAGE_KEY)
+      if (!raw) return
+      const parsed = JSON.parse(raw)
+      if (!Array.isArray(parsed?.playlist) || parsed.playlist.length === 0) return
+      const idx = typeof parsed.currentIndex === 'number' ? parsed.currentIndex : 0
+      if (idx < 0 || idx >= parsed.playlist.length) return
+
+      playlist.value = parsed.playlist
+      currentIndex.value = idx
+      if (parsed.repeatMode === 'off' || parsed.repeatMode === 'all' || parsed.repeatMode === 'one') {
+        repeatMode.value = parsed.repeatMode
+      }
+      if (isShuffled.value) {
+        initShufflePool(idx)
+      }
+
+      const target = parsed.playlist[idx] as QueueTrack
+      const pos = typeof parsed.positionSec === 'number' && parsed.positionSec > 0 ? parsed.positionSec : 0
+      if (target && target.filePath) {
+        await RestoreTrack(target.infoHash || '', target.filePath, pos)
+      }
+    } catch { /* ignore restore failures if file no longer exists */ }
+  }
 
   async function checkIfCurrentSaved() {
     const tr = status.value.track
@@ -129,6 +176,29 @@ export const usePlayerStore = defineStore('player', () => {
   function startPolling() {
     if (!eventsRegistered) {
       eventsRegistered = true
+      EventsOn('deeplink:opened', (data: any) => {
+        if (data && data.filePath) {
+          const item: QueueTrack = {
+            infoHash: data.infoHash || '',
+            filePath: data.filePath,
+            fileName: data.fileName || data.filePath,
+            title: data.title || data.fileName,
+            artist: data.artist || '',
+          }
+          playlist.value = [item]
+          currentIndex.value = 0
+          sessionRestored = true
+          checkIfCurrentSaved()
+        }
+      })
+      EventsOn('deeplink:error', (msg: string) => {
+        useDialogStore().toast(msg || 'Failed to open shared track', 'error')
+      })
+      ConsumePendingDeepLink().then((hasDeepLink) => {
+        if (hasDeepLink) {
+          sessionRestored = true
+        }
+      }).catch(() => {})
       EventsOn('player:ended', () => {
         handleTrackEnded()
       })
@@ -142,6 +212,9 @@ export const usePlayerStore = defineStore('player', () => {
         }
 
         const s = (await GetStatus()) as PlayerStatus
+        if (!sessionRestored && s.state === 'stopped' && playlist.value.length === 0) {
+          await restorePlaybackSession()
+        }
         const prev = lastState
         lastState = s.state
         const trackChanged = (s.track?.filePath !== status.value.track?.filePath) || (s.track?.infoHash !== status.value.track?.infoHash)
@@ -153,6 +226,13 @@ export const usePlayerStore = defineStore('player', () => {
 
         if (trackChanged) {
           checkIfCurrentSaved()
+          savePlaybackSession()
+        } else if (s.state === 'playing' || s.state === 'paused') {
+          sessionSaveTick++
+          if (sessionSaveTick >= 4) {
+            sessionSaveTick = 0
+            savePlaybackSession()
+          }
         }
 
         // Track finished naturally (was playing, now stopped)
@@ -506,6 +586,18 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  async function shareCurrentTrack(): Promise<string> {
+    const tr = status.value.track
+    if (!tr || !tr.infoHash || tr.infoHash === 'local') {
+      throw new Error('Only torrent tracks can be shared')
+    }
+    const url = await BuildShareLink(tr.infoHash, tr.filePath, tr.artist || '', tr.title || tr.fileName || '')
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+    }
+    return url
+  }
+
   return {
     status,
     isPlaying,
@@ -538,6 +630,9 @@ export const usePlayerStore = defineStore('player', () => {
     isCurrentSaved,
     isSavingTrack,
     checkIfCurrentSaved,
-    saveCurrentTrack
+
+
+    saveCurrentTrack,
+    shareCurrentTrack
   }
 })
