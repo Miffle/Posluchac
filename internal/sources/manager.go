@@ -174,11 +174,20 @@ func (m *Manager) initSchema() error {
 		return err
 	}
 
-	// Ensure FTS5 index is populated if source_downloads has rows but FTS5 doesn't
+	// Clean up any pre-existing duplicate rows in source_downloads and keep FTS5 in sync
+	var hasDupes int
+	_ = m.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM source_downloads GROUP BY source_id, magnet_uri HAVING count(*) > 1 LIMIT 1)`).Scan(&hasDupes)
+	if hasDupes == 1 {
+		_, _ = m.db.Exec(`DELETE FROM source_downloads WHERE id NOT IN (SELECT MIN(id) FROM source_downloads GROUP BY source_id, magnet_uri)`)
+		_, _ = m.db.Exec(`UPDATE sources SET item_count = (SELECT count(*) FROM source_downloads sd WHERE sd.source_id = sources.id)`)
+		_, _ = m.db.Exec(`INSERT INTO source_downloads_fts(source_downloads_fts) VALUES('rebuild')`)
+	}
+
+	// Ensure FTS5 index is populated and matches source_downloads row count
 	var mainCount, ftsCount int
 	_ = m.db.QueryRow(`SELECT count(*) FROM source_downloads`).Scan(&mainCount)
 	_ = m.db.QueryRow(`SELECT count(*) FROM source_downloads_fts`).Scan(&ftsCount)
-	if mainCount > 0 && ftsCount < mainCount {
+	if mainCount > 0 && ftsCount != mainCount {
 		_, _ = m.db.Exec(`INSERT INTO source_downloads_fts(source_downloads_fts) VALUES('rebuild')`)
 	}
 
@@ -264,14 +273,23 @@ func (m *Manager) AddSource(url string) (*Source, error) {
 	}
 	defer stmt.Close()
 
+	seen := make(map[string]bool, len(data.Downloads))
+	inserted := 0
 	for _, item := range data.Downloads {
 		if strings.TrimSpace(item.Title) == "" || len(item.URIs) == 0 {
 			continue
 		}
 		magnet := item.URIs[0]
+		key := dedupKey(item.Title, magnet)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		titleLower := strings.ToLower(item.Title)
 		_, _ = stmt.Exec(sourceID, item.Title, titleLower, magnet)
+		inserted++
 	}
+	_, _ = tx.Exec(`UPDATE sources SET item_count = ? WHERE id = ?`, inserted, sourceID)
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -768,12 +786,16 @@ func (m *Manager) queryFTS5(ctx context.Context, ftsExpr string, formatFilter st
 		WHERE source_downloads_fts MATCH ?
 		ORDER BY bm25(source_downloads_fts) ASC
 		LIMIT ?`
-	rows, err := m.db.QueryContext(ctx, ftsSQL, ftsExpr, limit)
+	rows, err := m.db.QueryContext(ctx, ftsSQL, ftsExpr, limit*3)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
-	return m.scanResults(rows, formatFilter)
+	res := m.scanResults(rows, formatFilter)
+	if len(res) > limit {
+		res = res[:limit]
+	}
+	return res
 }
 
 // Search queries all indexed source downloads matching the given terms or magnet URI/hash,
@@ -905,14 +927,30 @@ func (m *Manager) searchLikeFallback(ctx context.Context, query string, formatFi
 	return m.scanResults(rows, "")
 }
 
+func dedupKey(title, magnetURI string) string {
+	if h := ExtractInfoHash(magnetURI); h != "" {
+		return "h:" + strings.ToLower(h)
+	}
+	if m := strings.TrimSpace(strings.ToLower(magnetURI)); m != "" {
+		return "m:" + m
+	}
+	return "t:" + strings.TrimSpace(strings.ToLower(title))
+}
+
 func (m *Manager) scanResults(rows *sql.Rows, formatFilter string) []search.Result {
 	var results []search.Result
+	seen := make(map[string]bool)
 	for rows.Next() {
 		var title, magnetURI, sourceName string
 		if err := rows.Scan(&title, &magnetURI, &sourceName); err == nil {
 			if formatFilter != "" && !MatchesFormat(title, formatFilter) {
 				continue
 			}
+			key := dedupKey(title, magnetURI)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 			results = append(results, search.Result{
 				Title:     title,
 				MagnetURI: magnetURI,

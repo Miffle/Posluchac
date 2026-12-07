@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/anacrolix/dht/v2"
+	"github.com/anacrolix/dht/v2/krpc"
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
@@ -117,6 +120,9 @@ type Engine struct {
 	uploadLimitKBps   int
 	cacheLimitMB      int
 	cacheMu           sync.Mutex
+	dhtNodesMu        *sync.Mutex
+	dhtNodes          map[string]struct{}
+	dhtStopCh         chan struct{}
 }
 
 // NewEngine creates a new torrent engine and restores any previously active torrents from the database.
@@ -136,10 +142,31 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 	downloadLimiter := rate.NewLimiter(rate.Inf, 256*1024)
 	uploadLimiter := rate.NewLimiter(rate.Inf, 256*1024)
 
+	dhtNodesPath := filepath.Join(cacheDir, "dht-nodes.json")
+	dhtNodesMap := make(map[string]struct{})
+	dhtNodesMu := &sync.Mutex{}
+
 	cfg := torrent.NewDefaultClientConfig()
 	// Storage uses internal cacheDir so exportDir NEVER gets polluted with dummy 0-byte unselected files!
 	cfg.DefaultStorage = storage.NewFile(cacheDir)
 	cfg.NoDHT = false
+	cfg.PeriodicallyAnnounceTorrentsToDht = true
+	cfg.DhtStartingNodes = func(network string) dht.StartingNodesGetter {
+		return func() ([]dht.Addr, error) {
+			return loadDHTStartingNodes(dhtNodesPath, network)
+		}
+	}
+	cfg.DHTOnQuery = func(_ *krpc.Msg, source net.Addr) bool {
+		if source != nil {
+			addrStr := source.String()
+			dhtNodesMu.Lock()
+			if len(dhtNodesMap) < 512 {
+				dhtNodesMap[addrStr] = struct{}{}
+			}
+			dhtNodesMu.Unlock()
+		}
+		return true
+	}
 	cfg.DisablePEX = false
 	cfg.Seed = !noUpload
 	cfg.NoUpload = noUpload
@@ -165,7 +192,12 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		db:              db,
 		downloadLimiter: downloadLimiter,
 		uploadLimiter:   uploadLimiter,
+		dhtNodes:        dhtNodesMap,
+		dhtNodesMu:      dhtNodesMu,
+		dhtStopCh:       make(chan struct{}),
 	}
+
+	go e.dhtSaveLoop(dhtNodesPath)
 
 	if db != nil {
 		e.initDB()
@@ -392,7 +424,7 @@ func (e *Engine) pruneCache(activeInfoHash string, targetMaxBytes int64) (int64,
 
 		base := filepath.Base(path)
 		evictable := true
-		if strings.HasSuffix(strings.ToLower(base), ".db") {
+		if strings.HasSuffix(strings.ToLower(base), ".db") || strings.EqualFold(base, "dht-nodes.json") {
 			evictable = false
 		} else if strings.HasSuffix(strings.ToLower(base), ".torrent") {
 			h := strings.ToLower(strings.TrimSuffix(base, ".torrent"))
@@ -1782,7 +1814,89 @@ func (e *Engine) RemoveFileFromAllTorrents(filePath, fileName string) {
 
 // Close shuts down the torrent engine gracefully.
 func (e *Engine) Close() {
+	if e.dhtStopCh != nil {
+		close(e.dhtStopCh)
+	}
+	e.saveDHTNodes(filepath.Join(e.cacheDir, "dht-nodes.json"))
 	e.client.Close()
+}
+
+var defaultDHTRouters = []string{
+	"router.bittorrent.com:6881",
+	"router.utorrent.com:6881",
+	"dht.transmissionbt.com:6881",
+	"dht.libtorrent.org:25401",
+	"dht.aelitis.com:6881",
+}
+
+func loadDHTStartingNodes(path, network string) ([]dht.Addr, error) {
+	var addrs []dht.Addr
+	seen := make(map[string]bool)
+
+	addHostPort := func(hp string) {
+		if seen[hp] {
+			return
+		}
+		seen[hp] = true
+		if ua, err := net.ResolveUDPAddr(network, hp); err == nil && ua != nil {
+			addrs = append(addrs, dht.NewAddr(ua))
+		}
+	}
+
+	if data, err := os.ReadFile(path); err == nil {
+		var saved []string
+		if json.Unmarshal(data, &saved) == nil {
+			for _, hp := range saved {
+				addHostPort(hp)
+			}
+		}
+	}
+	for _, router := range defaultDHTRouters {
+		addHostPort(router)
+	}
+	return addrs, nil
+}
+
+func (e *Engine) dhtSaveLoop(path string) {
+	ticker := time.NewTicker(3 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			e.saveDHTNodes(path)
+		case <-e.dhtStopCh:
+			return
+		}
+	}
+}
+
+func (e *Engine) saveDHTNodes(path string) {
+	e.dhtNodesMu.Lock()
+	for _, srv := range e.client.DhtServers() {
+		if np, ok := srv.(interface{ Nodes() []krpc.NodeInfo }); ok {
+			for _, ni := range np.Nodes() {
+				if len(e.dhtNodes) >= 512 {
+					break
+				}
+				e.dhtNodes[ni.Addr.String()] = struct{}{}
+			}
+		}
+	}
+	list := make([]string, 0, len(e.dhtNodes))
+	for addr := range e.dhtNodes {
+		list = append(list, addr)
+	}
+	e.dhtNodesMu.Unlock()
+
+	if len(list) == 0 {
+		return
+	}
+	if len(list) > 512 {
+		list = list[:512]
+	}
+	if data, err := json.Marshal(list); err == nil {
+		_ = os.WriteFile(path, data, 0o644)
+	}
 }
 
 // FindTorrentForLocalFile tries to match a local audio file on disk against loaded or pending torrents.
