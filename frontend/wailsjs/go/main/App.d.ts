@@ -5,9 +5,9 @@ import {main} from '../models';
 import {library} from '../models';
 import {sources} from '../models';
 import {updater} from '../models';
+import {torrent} from '../models';
 import {lan} from '../models';
 import {lyrics} from '../models';
-import {torrent} from '../models';
 import {audio} from '../models';
 
 export function AddFromResult(arg1:search.Result):Promise<string>;
@@ -28,11 +28,17 @@ export function AddTorrentFileToDownload(arg1:string,arg2:string):Promise<void>;
 
 export function ApplyUpdate(arg1:string):Promise<void>;
 
+export function BuildShareLink(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
+
 export function CancelPendingTorrent(arg1:string):Promise<void>;
 
 export function CheckForUpdates():Promise<updater.UpdateInfo>;
 
 export function ChooseLibraryFolderDialog():Promise<string>;
+
+export function ClearTorrentCache():Promise<number>;
+
+export function ConsumePendingDeepLink():Promise<boolean>;
 
 export function CreatePlaylist(arg1:string):Promise<number>;
 
@@ -50,11 +56,13 @@ export function ExportPlaylist(arg1:number):Promise<string>;
 
 export function GetAppVersion():Promise<string>;
 
+export function GetAutoStart():Promise<boolean>;
+
+export function GetCacheStats():Promise<torrent.CacheStats>;
+
 export function GetCover(arg1:string):Promise<string>;
 
 export function GetDiscordRPCEnabled():Promise<boolean>;
-
-export function GetAutoStart():Promise<boolean>;
 
 export function GetDownloadDir():Promise<string>;
 
@@ -81,6 +89,8 @@ export function GetTorrentSpeedLimits():Promise<main.SpeedLimits>;
 export function GetTrack(arg1:number):Promise<library.Track>;
 
 export function GetVersion():Promise<string>;
+
+export function HandleDeepLink(arg1:string):Promise<void>;
 
 export function ImportPlaylist():Promise<library.Playlist>;
 
@@ -118,6 +128,8 @@ export function RemoveTorrent(arg1:string,arg2:boolean):Promise<void>;
 
 export function RemoveTorrentFileFromDownload(arg1:string,arg2:string):Promise<void>;
 
+export function RestoreTrack(arg1:string,arg2:string,arg3:number):Promise<void>;
+
 export function ResumeTorrent(arg1:string):Promise<void>;
 
 export function RutrackerStatus():Promise<boolean>;
@@ -136,7 +148,11 @@ export function SeekTo(arg1:number):Promise<void>;
 
 export function SetAutoStart(arg1:boolean):Promise<void>;
 
+export function SetCacheLimitMB(arg1:number):Promise<void>;
+
 export function SetDiscordRPCEnabled(arg1:boolean):Promise<void>;
+
+export function SetInitialDeepLink(arg1:string):Promise<void>;
 
 export function SetLANServerEnabled(arg1:boolean):Promise<lan.Info>;
 
@@ -155,17 +171,3 @@ export function SyncSources():Promise<void>;
 export function ToggleFavourite(arg1:number):Promise<void>;
 
 export function UpdateTrackMetadata(arg1:number,arg2:string,arg3:string,arg4:string,arg5:number,arg6:string,arg7:boolean):Promise<library.Track>;
-
-export function BuildShareLink(arg1:string,arg2:string,arg3:string,arg4:string):Promise<string>;
-
-export function ClearTorrentCache():Promise<number>;
-
-export function ConsumePendingDeepLink():Promise<boolean>;
-
-export function GetCacheStats():Promise<torrent.CacheStats>;
-
-export function HandleDeepLink(arg1:string):Promise<void>;
-
-export function RestoreTrack(arg1:string,arg2:string,arg3:number):Promise<void>;
-
-export function SetCacheLimitMB(arg1:number):Promise<void>;

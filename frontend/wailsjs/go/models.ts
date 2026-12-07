@@ -413,22 +413,21 @@ export namespace sources {
 }
 
 export namespace torrent {
-
+	
 	export class CacheStats {
 	    sizeBytes: number;
 	    limitMB: number;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new CacheStats(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.sizeBytes = source["sizeBytes"];
 	        this.limitMB = source["limitMB"];
 	    }
 	}
-
 	export class DownloadProgress {
 	    infoHash: string;
 	    name: string;
