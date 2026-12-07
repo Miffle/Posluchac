@@ -404,8 +404,11 @@ final class MainViewModel: ObservableObject {
     }
 
     func openUpdateInTrollStore(_ info: UpdateInfo) {
-        let encoded = info.downloadUrl.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? info.downloadUrl
-        guard let trollUrl = URL(string: "apple-magnifier://install?url=\(encoded)") else { return }
+        var comps = URLComponents()
+        comps.scheme = "apple-magnifier"
+        comps.host = "install"
+        comps.queryItems = [URLQueryItem(name: "url", value: info.downloadUrl)]
+        guard let trollUrl = comps.url else { return }
         UIApplication.shared.open(trollUrl)
     }
 

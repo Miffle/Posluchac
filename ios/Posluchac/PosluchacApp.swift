@@ -105,27 +105,20 @@ private struct MainContentView: View {
             isPresented: Binding(
                 get: { vm.updateInfo != nil },
                 set: { if !$0 { vm.updateInfo = nil } }
-            )
-        ) {
+            ),
+            presenting: vm.updateInfo
+        ) { info in
             if vm.isTrollStoreAvailable {
                 Button("Установить через TrollStore") {
-                    if let info = vm.updateInfo {
-                        vm.openUpdateInTrollStore(info)
-                    }
-                    vm.updateInfo = nil
+                    vm.openUpdateInTrollStore(info)
                 }
             }
             Button("Скачать .ipa") {
-                if let info = vm.updateInfo {
-                    Task { await vm.downloadUpdateIpa(info) }
-                }
-                vm.updateInfo = nil
+                Task { await vm.downloadUpdateIpa(info) }
             }
-            Button("Позже", role: .cancel) {
-                vm.updateInfo = nil
-            }
-        } message: {
-            Text(vm.updateInfo?.notes ?? "Доступна новая версия Posluchac для iOS.")
+            Button("Позже", role: .cancel) {}
+        } message: { info in
+            Text(info.notes.isEmpty ? "Доступна новая версия Posluchac для iOS." : info.notes)
         }
     }
 }
