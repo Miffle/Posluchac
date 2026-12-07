@@ -1,6 +1,7 @@
 package com.miffle.posluchac.data
 
 import kotlinx.serialization.json.Json
+import org.json.JSONObject
 
 /**
  * Reflection bridge to the Go mobile AAR (`mobile.Mobile`) built by `gomobile bind`.

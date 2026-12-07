@@ -135,7 +135,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isCheckingUpdate = MutableStateFlow(false)
     val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
 
-    private val prefs = app.getSharedPreferences("posluchac_prefs", android.content.Context.MODE_PRIVATE)
     private val _betaUpdatesEnabled = MutableStateFlow(prefs.getBoolean("beta_updates_enabled", false))
     val betaUpdatesEnabled: StateFlow<Boolean> = _betaUpdatesEnabled.asStateFlow()
 
