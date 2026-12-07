@@ -98,6 +98,10 @@ export function GetAutoStart() {
   return window['go']['main']['App']['GetAutoStart']();
 }
 
+export function GetBetaUpdatesEnabled() {
+  return window['go']['main']['App']['GetBetaUpdatesEnabled']();
+}
+
 export function GetCacheStats() {
   return window['go']['main']['App']['GetCacheStats']();
 }
@@ -276,6 +280,10 @@ export function SeekTo(arg1) {
 
 export function SetAutoStart(arg1) {
   return window['go']['main']['App']['SetAutoStart'](arg1);
+}
+
+export function SetBetaUpdatesEnabled(arg1) {
+  return window['go']['main']['App']['SetBetaUpdatesEnabled'](arg1);
 }
 
 export function SetCacheLimitMB(arg1) {

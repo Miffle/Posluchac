@@ -1890,9 +1890,36 @@ func (a *App) GetAppVersion() string {
 	return updater.CurrentVersion
 }
 
+// GetBetaUpdatesEnabled returns true if pre-release (beta) updates are enabled.
+func (a *App) GetBetaUpdatesEnabled() bool {
+	if a.library == nil || a.library.SQLDB() == nil {
+		return false
+	}
+	var val string
+	if err := a.library.SQLDB().QueryRow(`SELECT value FROM app_settings WHERE key = 'beta_updates_enabled'`).Scan(&val); err == nil {
+		return val == "1" || val == "true"
+	}
+	return false
+}
+
+// SetBetaUpdatesEnabled saves whether pre-release (beta) updates should be checked.
+func (a *App) SetBetaUpdatesEnabled(enabled bool) error {
+	if a.library == nil || a.library.SQLDB() == nil {
+		return fmt.Errorf("database not initialized")
+	}
+	val := "0"
+	if enabled {
+		val = "1"
+	}
+	_, err := a.library.SQLDB().Exec(`
+		INSERT INTO app_settings (key, value) VALUES ('beta_updates_enabled', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, val)
+	return err
+}
+
 // CheckForUpdates checks GitHub Releases for new versions of Posluchac.
 func (a *App) CheckForUpdates() (*updater.UpdateInfo, error) {
-	return updater.CheckForUpdates()
+	return updater.CheckForUpdatesWithChannel(a.GetBetaUpdatesEnabled())
 }
 
 // ApplyUpdate downloads the new version executable and restarts Posluchac.

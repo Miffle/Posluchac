@@ -34,6 +34,8 @@ type GitHubRelease struct {
 	Name        string         `json:"name"`
 	Body        string         `json:"body"`
 	HTMLURL     string         `json:"html_url"`
+	Draft       bool           `json:"draft"`
+	Prerelease  bool           `json:"prerelease"`
 	PublishedAt time.Time      `json:"published_at"`
 	Assets      []ReleaseAsset `json:"assets"`
 }
@@ -42,6 +44,7 @@ type UpdateInfo struct {
 	CurrentVersion string `json:"currentVersion"`
 	LatestVersion  string `json:"latestVersion"`
 	HasUpdate      bool   `json:"hasUpdate"`
+	IsPrerelease   bool   `json:"isPrerelease"`
 	ReleaseName    string `json:"releaseName"`
 	ReleaseNotes   string `json:"releaseNotes"`
 	ReleaseURL     string `json:"releaseUrl"`
@@ -50,40 +53,81 @@ type UpdateInfo struct {
 	PublishedAt    string `json:"publishedAt"`
 }
 
-// CheckForUpdates queries the GitHub API for the latest release.
+// CheckForUpdates queries the GitHub API for the latest stable release.
 func CheckForUpdates() (*UpdateInfo, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", RepoOwner, RepoName)
+	return CheckForUpdatesWithChannel(false)
+}
+
+// CheckForUpdatesWithChannel queries GitHub Releases for either the latest stable release
+// or (when includePrerelease is true) the newest non-draft release including pre-releases.
+func CheckForUpdatesWithChannel(includePrerelease bool) (*UpdateInfo, error) {
 	client := &http.Client{Timeout: 10 * time.Second}
 
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "Posluchac/"+CurrentVersion)
-	req.Header.Set("Accept", "application/vnd.github.v3+json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("ошибка запроса к GitHub: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return &UpdateInfo{
-			CurrentVersion: CurrentVersion,
-			LatestVersion:  CurrentVersion,
-			HasUpdate:      false,
-			ReleaseURL:     fmt.Sprintf("https://github.com/%s/%s/releases", RepoOwner, RepoName),
-		}, nil
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GitHub API вернул статус %d", resp.StatusCode)
+	doRequest := func(url string) (*http.Response, error) {
+		req, err := http.NewRequest(http.MethodGet, url, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", "Posluchac/"+CurrentVersion)
+		req.Header.Set("Accept", "application/vnd.github.v3+json")
+		return client.Do(req)
 	}
 
 	var rel GitHubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return nil, fmt.Errorf("ошибка парсинга релиза: %w", err)
+	if !includePrerelease {
+		url := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", RepoOwner, RepoName)
+		resp, err := doRequest(url)
+		if err != nil {
+			return nil, fmt.Errorf("ошибка запроса к GitHub: %w", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode == http.StatusNotFound {
+			return &UpdateInfo{
+				CurrentVersion: CurrentVersion,
+				LatestVersion:  CurrentVersion,
+				HasUpdate:      false,
+				ReleaseURL:     fmt.Sprintf("https://github.com/%s/%s/releases", RepoOwner, RepoName),
+			}, nil
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("GitHub API вернул статус %d", resp.StatusCode)
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+			return nil, fmt.Errorf("ошибка парсинга релиза: %w", err)
+		}
+	} else {
+		url := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases?per_page=10", RepoOwner, RepoName)
+		resp, err := doRequest(url)
+		if err != nil {
+			return nil, fmt.Errorf("ошибка запроса к GitHub: %w", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("GitHub API вернул статус %d", resp.StatusCode)
+		}
+		var list []GitHubRelease
+		if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+			return nil, fmt.Errorf("ошибка парсинга релизов: %w", err)
+		}
+		found := false
+		for _, item := range list {
+			if item.Draft {
+				continue
+			}
+			rel = item
+			found = true
+			break
+		}
+		if !found {
+			return &UpdateInfo{
+				CurrentVersion: CurrentVersion,
+				LatestVersion:  CurrentVersion,
+				HasUpdate:      false,
+				ReleaseURL:     fmt.Sprintf("https://github.com/%s/%s/releases", RepoOwner, RepoName),
+			}, nil
+		}
 	}
 
 	latestClean := strings.TrimPrefix(strings.TrimPrefix(rel.TagName, "v"), "V")
@@ -135,6 +179,7 @@ func CheckForUpdates() (*UpdateInfo, error) {
 		CurrentVersion: CurrentVersion,
 		LatestVersion:  latestClean,
 		HasUpdate:      hasUpdate,
+		IsPrerelease:   rel.Prerelease,
 		ReleaseName:    rel.Name,
 		ReleaseNotes:   rel.Body,
 		ReleaseURL:     rel.HTMLURL,
@@ -164,6 +209,12 @@ func IsNewerVersion(latest, current string) bool {
 		if l < c {
 			return false
 		}
+	}
+	// If numeric parts match, a stable release is newer than a pre-release suffix.
+	lPre := strings.Contains(latest, "-")
+	cPre := strings.Contains(current, "-")
+	if !lPre && cPre {
+		return true
 	}
 	return false
 }

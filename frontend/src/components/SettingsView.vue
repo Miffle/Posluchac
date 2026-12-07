@@ -21,7 +21,7 @@ import { useSettingsStore, type Language, type LibraryFolder } from '../store/se
 import { useUpdaterStore } from '../store/updater'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
-import { OpenExternalURL, GetCacheStats, SetCacheLimitMB, ClearTorrentCache } from '../../wailsjs/go/main/App'
+import { OpenExternalURL, GetCacheStats, SetCacheLimitMB, ClearTorrentCache, GetBetaUpdatesEnabled, SetBetaUpdatesEnabled } from '../../wailsjs/go/main/App'
 
 const settings = useSettingsStore()
 const updater = useUpdaterStore()
@@ -37,6 +37,7 @@ const cacheSizeBytes = ref(0)
 const cacheLimitMB = ref(0)
 const isClearingCache = ref(false)
 const cacheMessage = ref('')
+const betaUpdatesEnabled = ref(false)
 
 const cachePresets = computed(() => [
   { value: 0, label: t('settings.unlimited') },
@@ -212,9 +213,19 @@ function openGithub() {
   OpenExternalURL('https://github.com/Miffle/Posluchac')
 }
 
-onMounted(() => {
+onMounted(async () => {
   refreshCacheStats()
+  try {
+    betaUpdatesEnabled.value = await GetBetaUpdatesEnabled()
+  } catch { /* ignore */ }
 })
+
+async function handleToggleBetaUpdates(enabled: boolean) {
+  betaUpdatesEnabled.value = enabled
+  try {
+    await SetBetaUpdatesEnabled(enabled)
+  } catch { /* ignore */ }
+}
 </script>
 
 <template>
@@ -572,6 +583,18 @@ onMounted(() => {
             <span class="about-label">{{ t('settings.developer') }}:</span>
             <span class="about-value">Roman (Miffle)</span>
           </div>
+        </div>
+
+        <div class="toggle-row" style="margin-bottom: 14px;">
+          <span class="toggle-label">{{ t('settings.betaUpdatesToggle') }}</span>
+          <label class="switch">
+            <input
+              type="checkbox"
+              :checked="betaUpdatesEnabled"
+              @change="handleToggleBetaUpdates(($event.target as HTMLInputElement).checked)"
+            />
+            <span class="slider round"></span>
+          </label>
         </div>
 
         <div class="about-actions">

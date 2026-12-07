@@ -58,6 +58,8 @@ export function GetAppVersion():Promise<string>;
 
 export function GetAutoStart():Promise<boolean>;
 
+export function GetBetaUpdatesEnabled():Promise<boolean>;
+
 export function GetCacheStats():Promise<torrent.CacheStats>;
 
 export function GetCover(arg1:string):Promise<string>;
@@ -147,6 +149,8 @@ export function SearchLibrary(arg1:string):Promise<Array<library.Track>>;
 export function SeekTo(arg1:number):Promise<void>;
 
 export function SetAutoStart(arg1:boolean):Promise<void>;
+
+export function SetBetaUpdatesEnabled(arg1:boolean):Promise<void>;
 
 export function SetCacheLimitMB(arg1:number):Promise<void>;
 

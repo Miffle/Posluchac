@@ -505,6 +505,7 @@ export namespace updater {
 	    currentVersion: string;
 	    latestVersion: string;
 	    hasUpdate: boolean;
+	    isPrerelease: boolean;
 	    releaseName: string;
 	    releaseNotes: string;
 	    releaseUrl: string;
@@ -521,6 +522,7 @@ export namespace updater {
 	        this.currentVersion = source["currentVersion"];
 	        this.latestVersion = source["latestVersion"];
 	        this.hasUpdate = source["hasUpdate"];
+	        this.isPrerelease = source["isPrerelease"];
 	        this.releaseName = source["releaseName"];
 	        this.releaseNotes = source["releaseNotes"];
 	        this.releaseUrl = source["releaseUrl"];
