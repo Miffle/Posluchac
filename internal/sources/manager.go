@@ -174,11 +174,20 @@ func (m *Manager) initSchema() error {
 		return err
 	}
 
-	// Ensure FTS5 index is populated if source_downloads has rows but FTS5 doesn't
+	// Clean up any pre-existing duplicate rows in source_downloads and keep FTS5 in sync
+	var hasDupes int
+	_ = m.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM source_downloads GROUP BY source_id, magnet_uri HAVING count(*) > 1 LIMIT 1)`).Scan(&hasDupes)
+	if hasDupes == 1 {
+		_, _ = m.db.Exec(`DELETE FROM source_downloads WHERE id NOT IN (SELECT MIN(id) FROM source_downloads GROUP BY source_id, magnet_uri)`)
+		_, _ = m.db.Exec(`UPDATE sources SET item_count = (SELECT count(*) FROM source_downloads sd WHERE sd.source_id = sources.id)`)
+		_, _ = m.db.Exec(`INSERT INTO source_downloads_fts(source_downloads_fts) VALUES('rebuild')`)
+	}
+
+	// Ensure FTS5 index is populated and matches source_downloads row count
 	var mainCount, ftsCount int
 	_ = m.db.QueryRow(`SELECT count(*) FROM source_downloads`).Scan(&mainCount)
 	_ = m.db.QueryRow(`SELECT count(*) FROM source_downloads_fts`).Scan(&ftsCount)
-	if mainCount > 0 && ftsCount < mainCount {
+	if mainCount > 0 && ftsCount != mainCount {
 		_, _ = m.db.Exec(`INSERT INTO source_downloads_fts(source_downloads_fts) VALUES('rebuild')`)
 	}
 
@@ -777,12 +786,16 @@ func (m *Manager) queryFTS5(ctx context.Context, ftsExpr string, formatFilter st
 		WHERE source_downloads_fts MATCH ?
 		ORDER BY bm25(source_downloads_fts) ASC
 		LIMIT ?`
-	rows, err := m.db.QueryContext(ctx, ftsSQL, ftsExpr, limit)
+	rows, err := m.db.QueryContext(ctx, ftsSQL, ftsExpr, limit*3)
 	if err != nil {
 		return nil
 	}
 	defer rows.Close()
-	return m.scanResults(rows, formatFilter)
+	res := m.scanResults(rows, formatFilter)
+	if len(res) > limit {
+		res = res[:limit]
+	}
+	return res
 }
 
 // Search queries all indexed source downloads matching the given terms or magnet URI/hash,
