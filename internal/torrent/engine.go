@@ -1785,6 +1785,66 @@ func (e *Engine) Close() {
 	e.client.Close()
 }
 
+// FindTorrentForLocalFile tries to match a local audio file on disk against loaded or pending torrents.
+// Returns (infoHash, relativeTorrentFilePath, true) on match.
+func (e *Engine) FindTorrentForLocalFile(localPath, exportDir string) (string, string, bool) {
+	if localPath == "" {
+		return "", "", false
+	}
+	var fileSize int64
+	if fi, err := os.Stat(localPath); err == nil && !fi.IsDir() {
+		fileSize = fi.Size()
+	}
+
+	relNorm := ""
+	if exportDir != "" {
+		if rel, err := filepath.Rel(exportDir, localPath); err == nil && !strings.HasPrefix(rel, "..") {
+			relNorm = strings.ToLower(normalizeRelPath(rel))
+		}
+	}
+	baseLower := strings.ToLower(filepath.Base(localPath))
+
+	matchFiles := func(hash string, t *torrent.Torrent) (string, string, bool) {
+		if t == nil || t.Info() == nil {
+			return "", "", false
+		}
+		var baseMatchPath string
+		for _, f := range t.Files() {
+			fpNorm := strings.ToLower(normalizeRelPath(f.Path()))
+			if relNorm != "" && fpNorm == relNorm {
+				return hash, f.Path(), true
+			}
+			if strings.ToLower(filepath.Base(f.Path())) == baseLower {
+				if fileSize > 0 && f.Length() == fileSize {
+					return hash, f.Path(), true
+				}
+				if baseMatchPath == "" {
+					baseMatchPath = f.Path()
+				}
+			}
+		}
+		if baseMatchPath != "" {
+			return hash, baseMatchPath, true
+		}
+		return "", "", false
+	}
+
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	for hash, mt := range e.torrents {
+		if h, p, ok := matchFiles(hash, mt.T); ok {
+			return h, p, true
+		}
+	}
+	for hash, pt := range e.pendingTorrents {
+		if h, p, ok := matchFiles(hash, pt); ok {
+			return h, p, true
+		}
+	}
+	return "", "", false
+}
+
 // FileInfo describes an audio file within a torrent.
 type FileInfo struct {
 	Path           string  `json:"path"`

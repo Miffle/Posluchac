@@ -216,7 +216,7 @@ async function handleShareTrack() {
       </button>
 
       <button
-        v-if="player.status.track && player.status.track.infoHash && player.status.track.infoHash !== 'local'"
+        v-if="s.track && s.state !== 'stopped'"
         class="save-stream-btn can-save"
         @click="handleShareTrack"
         :title="t('player.shareTrackBtn')"

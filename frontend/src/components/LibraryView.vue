@@ -12,6 +12,7 @@ import {
   Tag,
   ListPlus,
   Trash2,
+  Share2,
   Search as SearchIcon
 } from 'lucide-vue-next'
 import {
@@ -20,7 +21,8 @@ import {
   SearchLibrary,
   ToggleFavourite,
   ScanLibrary,
-  DeleteLibraryTrack
+  DeleteLibraryTrack,
+  BuildShareLink
 } from '../../wailsjs/go/main/App'
 import { usePlayerStore } from '../store/player'
 import { usePlaylistsStore } from '../store/playlists'
@@ -188,6 +190,18 @@ onMounted(async () => {
 async function toggleFav(track: Track) {
   await ToggleFavourite(track.id)
   track.favourite = !track.favourite
+}
+
+async function shareTrack(track: Track) {
+  try {
+    const url = await BuildShareLink(track.infoHash || '', track.filePath, track.artist || '', track.title || track.fileName || '')
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url)
+    }
+    dialog.toast(t('player.toastShareCopied'), 'success')
+  } catch (err: any) {
+    dialog.toast(err?.message || String(err), 'error')
+  }
 }
 
 function playTrackInQueue(track: Track, list?: Track[]) {
@@ -533,6 +547,9 @@ watch(filteredArtists, (newArtists) => {
                   <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">
                     <ListPlus :size="15" :stroke-width="1.8" />
                   </button>
+                  <button class="action-btn share-btn" @click.stop="shareTrack(track)" :title="t('player.shareTrackBtn')">
+                    <Share2 :size="14" :stroke-width="1.8" />
+                  </button>
                   <button class="del-btn" @click.stop="deleteTrack(track)" :title="t('library.deleteTrack')">
                     <Trash2 :size="14" :stroke-width="1.8" />
                   </button>
@@ -611,6 +628,9 @@ watch(filteredArtists, (newArtists) => {
             </button>
             <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">
               <ListPlus :size="15" :stroke-width="1.8" />
+            </button>
+            <button class="action-btn share-btn" @click.stop="shareTrack(track)" :title="t('player.shareTrackBtn')">
+              <Share2 :size="14" :stroke-width="1.8" />
             </button>
             <button class="del-btn" @click.stop="deleteTrack(track)" :title="t('library.deleteTrack')">
               <Trash2 :size="14" :stroke-width="1.8" />

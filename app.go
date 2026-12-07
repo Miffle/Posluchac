@@ -744,10 +744,24 @@ func (a *App) ConsumePendingDeepLink() bool {
 }
 
 // BuildShareLink creates a web share URL for a torrent track.
+// If infoHash is empty or "local", it attempts to resolve the matching torrent from active/completed downloads.
 func (a *App) BuildShareLink(infoHash, filePath, artist, title string) (string, error) {
+	resolvedHash := strings.TrimSpace(infoHash)
+	resolvedPath := strings.TrimSpace(filePath)
+
+	if (resolvedHash == "" || strings.EqualFold(resolvedHash, "local")) && a.engine != nil {
+		if h, p, ok := a.engine.FindTorrentForLocalFile(resolvedPath, a.downloadDir); ok {
+			resolvedHash = h
+			resolvedPath = p
+			if a.library != nil && a.library.SQLDB() != nil {
+				_, _ = a.library.SQLDB().Exec(`UPDATE tracks SET info_hash = ? WHERE file_path = ?`, resolvedHash, filePath)
+			}
+		}
+	}
+
 	return share.BuildWebURL(share.Payload{
-		InfoHash: infoHash,
-		FilePath: filePath,
+		InfoHash: resolvedHash,
+		FilePath: resolvedPath,
 		Artist:   artist,
 		Title:    title,
 	})

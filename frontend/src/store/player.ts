@@ -588,10 +588,10 @@ export const usePlayerStore = defineStore('player', () => {
 
   async function shareCurrentTrack(): Promise<string> {
     const tr = status.value.track
-    if (!tr || !tr.infoHash || tr.infoHash === 'local') {
-      throw new Error('Only torrent tracks can be shared')
+    if (!tr || !tr.filePath) {
+      throw new Error('No active track')
     }
-    const url = await BuildShareLink(tr.infoHash, tr.filePath, tr.artist || '', tr.title || tr.fileName || '')
+    const url = await BuildShareLink(tr.infoHash || '', tr.filePath, tr.artist || '', tr.title || tr.fileName || '')
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(url)
     }
