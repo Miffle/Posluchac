@@ -264,14 +264,23 @@ func (m *Manager) AddSource(url string) (*Source, error) {
 	}
 	defer stmt.Close()
 
+	seen := make(map[string]bool, len(data.Downloads))
+	inserted := 0
 	for _, item := range data.Downloads {
 		if strings.TrimSpace(item.Title) == "" || len(item.URIs) == 0 {
 			continue
 		}
 		magnet := item.URIs[0]
+		key := dedupKey(item.Title, magnet)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		titleLower := strings.ToLower(item.Title)
 		_, _ = stmt.Exec(sourceID, item.Title, titleLower, magnet)
+		inserted++
 	}
+	_, _ = tx.Exec(`UPDATE sources SET item_count = ? WHERE id = ?`, inserted, sourceID)
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -905,14 +914,30 @@ func (m *Manager) searchLikeFallback(ctx context.Context, query string, formatFi
 	return m.scanResults(rows, "")
 }
 
+func dedupKey(title, magnetURI string) string {
+	if h := ExtractInfoHash(magnetURI); h != "" {
+		return "h:" + strings.ToLower(h)
+	}
+	if m := strings.TrimSpace(strings.ToLower(magnetURI)); m != "" {
+		return "m:" + m
+	}
+	return "t:" + strings.TrimSpace(strings.ToLower(title))
+}
+
 func (m *Manager) scanResults(rows *sql.Rows, formatFilter string) []search.Result {
 	var results []search.Result
+	seen := make(map[string]bool)
 	for rows.Next() {
 		var title, magnetURI, sourceName string
 		if err := rows.Scan(&title, &magnetURI, &sourceName); err == nil {
 			if formatFilter != "" && !MatchesFormat(title, formatFilter) {
 				continue
 			}
+			key := dedupKey(title, magnetURI)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 			results = append(results, search.Result{
 				Title:     title,
 				MagnetURI: magnetURI,
