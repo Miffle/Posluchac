@@ -21,7 +21,7 @@ import { useSettingsStore, type Language, type LibraryFolder } from '../store/se
 import { useUpdaterStore } from '../store/updater'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
-import { OpenExternalURL } from '../../wailsjs/go/main/App'
+import { OpenExternalURL, GetCacheStats, SetCacheLimitMB, ClearTorrentCache } from '../../wailsjs/go/main/App'
 
 const settings = useSettingsStore()
 const updater = useUpdaterStore()
@@ -33,6 +33,51 @@ const customUlInput = ref('')
 const isCustomDl = ref(false)
 const isCustomUl = ref(false)
 const rescanMessage = ref('')
+const cacheSizeBytes = ref(0)
+const cacheLimitMB = ref(0)
+const isClearingCache = ref(false)
+const cacheMessage = ref('')
+
+const cachePresets = computed(() => [
+  { value: 0, label: t('settings.unlimited') },
+  { value: 512, label: '512 MB' },
+  { value: 1024, label: '1 GB' },
+  { value: 2048, label: '2 GB' },
+  { value: 4096, label: '4 GB' },
+])
+
+function formatCacheSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 MB'
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
+}
+
+async function refreshCacheStats() {
+  try {
+    const st = await GetCacheStats()
+    cacheSizeBytes.value = st.sizeBytes || 0
+    cacheLimitMB.value = st.limitMB || 0
+  } catch { /* ignore */ }
+}
+
+async function selectCachePreset(limitMB: number) {
+  await SetCacheLimitMB(limitMB)
+  await refreshCacheStats()
+}
+
+async function handleClearCache() {
+  if (isClearingCache.value) return
+  isClearingCache.value = true
+  try {
+    await ClearTorrentCache()
+    await refreshCacheStats()
+    cacheMessage.value = t('settings.cacheCleared')
+    setTimeout(() => { cacheMessage.value = '' }, 2500)
+  } finally {
+    isClearingCache.value = false
+  }
+}
 
 const dlPresets = computed(() => [
   { value: 0, label: t('settings.unlimited') },
@@ -166,6 +211,10 @@ const languages = computed<{ id: Language; code: string; name: string; nativeNam
 function openGithub() {
   OpenExternalURL('https://github.com/Miffle/Posluchac')
 }
+
+onMounted(() => {
+  refreshCacheStats()
+})
 </script>
 
 <template>
@@ -370,6 +419,40 @@ function openGithub() {
               <span class="unit-label">KB/s</span>
               <button class="action-btn-sm" @click="applyCustomUl">{{ t('common.save') }}</button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4.5 Torrent Cache Limit Section -->
+      <section class="settings-card">
+        <div class="card-header">
+          <div class="card-icon"><Trash2 :size="18" :stroke-width="1.8" /></div>
+          <div>
+            <h2 class="card-title">{{ t('settings.cacheTitle') }}</h2>
+            <p class="card-desc">{{ t('settings.cacheDesc') }}</p>
+          </div>
+        </div>
+
+        <div class="limits-group">
+          <div class="limit-row">
+            <span class="limit-label">
+              <span>{{ t('settings.cacheCurrent') }}: <strong>{{ formatCacheSize(cacheSizeBytes) }}</strong></span>
+            </span>
+            <div class="preset-pills">
+              <button
+                v-for="p in cachePresets"
+                :key="p.value"
+                class="pill-btn"
+                :class="{ active: cacheLimitMB === p.value }"
+                @click="selectCachePreset(p.value)"
+              >
+                {{ p.label }}
+              </button>
+              <button class="action-btn-sm" :disabled="isClearingCache" @click="handleClearCache">
+                {{ t('settings.cacheClear') }}
+              </button>
+            </div>
+            <p v-if="cacheMessage" class="card-desc" style="margin-top: 6px; color: var(--accent, #e08a44);">{{ cacheMessage }}</p>
           </div>
         </div>
       </section>
