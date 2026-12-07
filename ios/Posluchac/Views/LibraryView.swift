@@ -175,6 +175,23 @@ struct LibraryView: View {
                 } label: {
                     Label("Пересканировать", systemImage: "arrow.clockwise")
                 }
+
+                Divider()
+
+                Button {
+                    Task { await vm.checkForUpdates() }
+                } label: {
+                    Label("Проверить обновления", systemImage: "arrow.down.circle")
+                }
+
+                Button {
+                    vm.setBetaUpdatesEnabled(!vm.betaUpdatesEnabled)
+                } label: {
+                    Label(
+                        vm.betaUpdatesEnabled ? "Бета-обновления: Вкл" : "Бета-обновления: Выкл",
+                        systemImage: vm.betaUpdatesEnabled ? "checkmark.circle.fill" : "circle"
+                    )
+                }
             } label: {
                 Image(systemName: "folder.badge.gearshape")
                     .font(.system(size: 18))

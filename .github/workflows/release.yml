@@ -176,7 +176,7 @@ jobs:
           name: Posluchac ${{ steps.version_check.outputs.tag }}
           body_path: release_notes.md
           draft: false
-          prerelease: false
+          prerelease: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

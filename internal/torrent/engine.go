@@ -115,6 +115,8 @@ type Engine struct {
 	uploadLimiter     *rate.Limiter
 	downloadLimitKBps int
 	uploadLimitKBps   int
+	cacheLimitMB      int
+	cacheMu           sync.Mutex
 }
 
 // NewEngine creates a new torrent engine and restores any previously active torrents from the database.
@@ -169,6 +171,7 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		e.initDB()
 		e.restoreTorrents()
 		e.restoreSpeedLimits()
+		e.restoreCacheLimit()
 	}
 
 	return e, nil
@@ -249,6 +252,201 @@ func (e *Engine) restoreSpeedLimits() {
 			e.SetUploadLimit(ul)
 		}
 	}
+}
+
+func (e *Engine) restoreCacheLimit() {
+	if e.db == nil {
+		return
+	}
+	var limitStr string
+	row := e.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'cache_limit_mb'`)
+	if err := row.Scan(&limitStr); err == nil {
+		if mb, convErr := strconv.Atoi(limitStr); convErr == nil && mb >= 0 {
+			e.mu.Lock()
+			e.cacheLimitMB = mb
+			e.mu.Unlock()
+		}
+	}
+}
+
+// CacheStats reports current torrent cache size and configured limit.
+type CacheStats struct {
+	SizeBytes int64 `json:"sizeBytes"`
+	LimitMB   int   `json:"limitMB"`
+}
+
+// GetCacheStats returns the current size of cacheDir in bytes and the configured limit in MB (0 = unlimited).
+func (e *Engine) GetCacheStats() CacheStats {
+	e.mu.RLock()
+	limitMB := e.cacheLimitMB
+	e.mu.RUnlock()
+
+	var total int64
+	_ = filepath.Walk(e.cacheDir, func(_ string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		total += info.Size()
+		return nil
+	})
+	return CacheStats{
+		SizeBytes: total,
+		LimitMB:   limitMB,
+	}
+}
+
+// SetCacheLimitMB sets the maximum torrent cache size in MB (0 = unlimited) and enforces it immediately.
+func (e *Engine) SetCacheLimitMB(limitMB int) error {
+	if limitMB < 0 {
+		limitMB = 0
+	}
+	e.mu.Lock()
+	e.cacheLimitMB = limitMB
+	e.mu.Unlock()
+
+	if e.db != nil {
+		_, err := e.db.Exec(`
+			INSERT INTO app_settings (key, value) VALUES ('cache_limit_mb', ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, strconv.Itoa(limitMB))
+		if err != nil {
+			return err
+		}
+	}
+	e.EnforceCacheLimit("")
+	return nil
+}
+
+// EnforceCacheLimit removes oldest inactive cached files when cacheDir exceeds cacheLimitMB.
+func (e *Engine) EnforceCacheLimit(activeInfoHash string) {
+	e.mu.RLock()
+	limitMB := e.cacheLimitMB
+	e.mu.RUnlock()
+	if limitMB <= 0 {
+		return
+	}
+	limitBytes := int64(limitMB) * 1024 * 1024
+	_, _ = e.pruneCache(activeInfoHash, limitBytes)
+}
+
+// ClearCache removes all inactive cached files from cacheDir and returns freed bytes.
+func (e *Engine) ClearCache(activeInfoHash string) (int64, error) {
+	return e.pruneCache(activeInfoHash, 0)
+}
+
+func (e *Engine) pruneCache(activeInfoHash string, targetMaxBytes int64) (int64, error) {
+	e.cacheMu.Lock()
+	defer e.cacheMu.Unlock()
+
+	protectedRel := make(map[string]bool)
+	protectedHashes := make(map[string]bool)
+	if activeInfoHash != "" {
+		protectedHashes[strings.ToLower(activeInfoHash)] = true
+	}
+
+	e.mu.RLock()
+	for hash, mt := range e.torrents {
+		hLower := strings.ToLower(hash)
+		if mt.State == StateDownloading || hLower == strings.ToLower(activeInfoHash) {
+			protectedHashes[hLower] = true
+			if mt.T != nil {
+				for _, f := range mt.T.Files() {
+					protectedRel[filepath.Clean(f.Path())] = true
+				}
+			}
+		}
+	}
+	for hash, pt := range e.pendingTorrents {
+		hLower := strings.ToLower(hash)
+		if hLower == strings.ToLower(activeInfoHash) {
+			protectedHashes[hLower] = true
+			if pt != nil {
+				for _, f := range pt.Files() {
+					protectedRel[filepath.Clean(f.Path())] = true
+				}
+			}
+		}
+	}
+	e.mu.RUnlock()
+
+	type cachedEntry struct {
+		absPath string
+		size    int64
+		modTime time.Time
+		evict   bool
+	}
+
+	var entries []cachedEntry
+	var totalSize int64
+
+	_ = filepath.Walk(e.cacheDir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info == nil || info.IsDir() {
+			return nil
+		}
+		rel, relErr := filepath.Rel(e.cacheDir, path)
+		if relErr != nil {
+			return nil
+		}
+		relClean := filepath.Clean(rel)
+		size := info.Size()
+		totalSize += size
+
+		base := filepath.Base(path)
+		evictable := true
+		if strings.HasSuffix(strings.ToLower(base), ".db") {
+			evictable = false
+		} else if strings.HasSuffix(strings.ToLower(base), ".torrent") {
+			h := strings.ToLower(strings.TrimSuffix(base, ".torrent"))
+			if protectedHashes[h] {
+				evictable = false
+			}
+		} else if protectedRel[relClean] {
+			evictable = false
+		}
+
+		entries = append(entries, cachedEntry{
+			absPath: path,
+			size:    size,
+			modTime: info.ModTime(),
+			evict:   evictable,
+		})
+		return nil
+	})
+
+	if targetMaxBytes > 0 && totalSize <= targetMaxBytes {
+		return 0, nil
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].modTime.Before(entries[j].modTime)
+	})
+
+	var freed int64
+	for _, ent := range entries {
+		if targetMaxBytes > 0 && totalSize <= targetMaxBytes {
+			break
+		}
+		if !ent.evict {
+			continue
+		}
+		if err := os.Remove(ent.absPath); err == nil {
+			totalSize -= ent.size
+			freed += ent.size
+		}
+	}
+
+	// Remove empty subdirectories inside cacheDir
+	var dirs []string
+	_ = filepath.Walk(e.cacheDir, func(path string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && info.IsDir() && path != e.cacheDir {
+			dirs = append(dirs, path)
+		}
+		return nil
+	})
+	for i := len(dirs) - 1; i >= 0; i-- {
+		_ = os.Remove(dirs[i]) // only succeeds if empty
+	}
+
+	return freed, nil
 }
 
 // SetDownloadLimit configures the download speed limit in KB/s. 0 disables the limit.
@@ -1585,6 +1783,66 @@ func (e *Engine) RemoveFileFromAllTorrents(filePath, fileName string) {
 // Close shuts down the torrent engine gracefully.
 func (e *Engine) Close() {
 	e.client.Close()
+}
+
+// FindTorrentForLocalFile tries to match a local audio file on disk against loaded or pending torrents.
+// Returns (infoHash, relativeTorrentFilePath, true) on match.
+func (e *Engine) FindTorrentForLocalFile(localPath, exportDir string) (string, string, bool) {
+	if localPath == "" {
+		return "", "", false
+	}
+	var fileSize int64
+	if fi, err := os.Stat(localPath); err == nil && !fi.IsDir() {
+		fileSize = fi.Size()
+	}
+
+	relNorm := ""
+	if exportDir != "" {
+		if rel, err := filepath.Rel(exportDir, localPath); err == nil && !strings.HasPrefix(rel, "..") {
+			relNorm = strings.ToLower(normalizeRelPath(rel))
+		}
+	}
+	baseLower := strings.ToLower(filepath.Base(localPath))
+
+	matchFiles := func(hash string, t *torrent.Torrent) (string, string, bool) {
+		if t == nil || t.Info() == nil {
+			return "", "", false
+		}
+		var baseMatchPath string
+		for _, f := range t.Files() {
+			fpNorm := strings.ToLower(normalizeRelPath(f.Path()))
+			if relNorm != "" && fpNorm == relNorm {
+				return hash, f.Path(), true
+			}
+			if strings.ToLower(filepath.Base(f.Path())) == baseLower {
+				if fileSize > 0 && f.Length() == fileSize {
+					return hash, f.Path(), true
+				}
+				if baseMatchPath == "" {
+					baseMatchPath = f.Path()
+				}
+			}
+		}
+		if baseMatchPath != "" {
+			return hash, baseMatchPath, true
+		}
+		return "", "", false
+	}
+
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	for hash, mt := range e.torrents {
+		if h, p, ok := matchFiles(hash, mt.T); ok {
+			return h, p, true
+		}
+	}
+	for hash, pt := range e.pendingTorrents {
+		if h, p, ok := matchFiles(hash, pt); ok {
+			return h, p, true
+		}
+	}
+	return "", "", false
 }
 
 // FileInfo describes an audio file within a torrent.

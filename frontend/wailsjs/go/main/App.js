@@ -38,6 +38,10 @@ export function ApplyUpdate(arg1) {
   return window['go']['main']['App']['ApplyUpdate'](arg1);
 }
 
+export function BuildShareLink(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['BuildShareLink'](arg1, arg2, arg3, arg4);
+}
+
 export function CancelPendingTorrent(arg1) {
   return window['go']['main']['App']['CancelPendingTorrent'](arg1);
 }
@@ -48,6 +52,14 @@ export function CheckForUpdates() {
 
 export function ChooseLibraryFolderDialog() {
   return window['go']['main']['App']['ChooseLibraryFolderDialog']();
+}
+
+export function ClearTorrentCache() {
+  return window['go']['main']['App']['ClearTorrentCache']();
+}
+
+export function ConsumePendingDeepLink() {
+  return window['go']['main']['App']['ConsumePendingDeepLink']();
 }
 
 export function CreatePlaylist(arg1) {
@@ -84,6 +96,14 @@ export function GetAppVersion() {
 
 export function GetAutoStart() {
   return window['go']['main']['App']['GetAutoStart']();
+}
+
+export function GetBetaUpdatesEnabled() {
+  return window['go']['main']['App']['GetBetaUpdatesEnabled']();
+}
+
+export function GetCacheStats() {
+  return window['go']['main']['App']['GetCacheStats']();
 }
 
 export function GetCover(arg1) {
@@ -144,6 +164,10 @@ export function GetTrack(arg1) {
 
 export function GetVersion() {
   return window['go']['main']['App']['GetVersion']();
+}
+
+export function HandleDeepLink(arg1) {
+  return window['go']['main']['App']['HandleDeepLink'](arg1);
 }
 
 export function ImportPlaylist() {
@@ -218,6 +242,10 @@ export function RemoveTorrentFileFromDownload(arg1, arg2) {
   return window['go']['main']['App']['RemoveTorrentFileFromDownload'](arg1, arg2);
 }
 
+export function RestoreTrack(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RestoreTrack'](arg1, arg2, arg3);
+}
+
 export function ResumeTorrent(arg1) {
   return window['go']['main']['App']['ResumeTorrent'](arg1);
 }
@@ -254,8 +282,20 @@ export function SetAutoStart(arg1) {
   return window['go']['main']['App']['SetAutoStart'](arg1);
 }
 
+export function SetBetaUpdatesEnabled(arg1) {
+  return window['go']['main']['App']['SetBetaUpdatesEnabled'](arg1);
+}
+
+export function SetCacheLimitMB(arg1) {
+  return window['go']['main']['App']['SetCacheLimitMB'](arg1);
+}
+
 export function SetDiscordRPCEnabled(arg1) {
   return window['go']['main']['App']['SetDiscordRPCEnabled'](arg1);
+}
+
+export function SetInitialDeepLink(arg1) {
+  return window['go']['main']['App']['SetInitialDeepLink'](arg1);
 }
 
 export function SetLANServerEnabled(arg1) {

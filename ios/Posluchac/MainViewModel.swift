@@ -54,6 +54,12 @@ final class MainViewModel: ObservableObject {
     // Updater
     @Published var updateInfo: UpdateInfo? = nil
     @Published var downloadedUpdateIpa: IdentifiableURL? = nil
+    @Published var betaUpdatesEnabled: Bool = UserDefaults.standard.bool(forKey: "beta_updates_enabled")
+
+    func setBetaUpdatesEnabled(_ enabled: Bool) {
+        betaUpdatesEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "beta_updates_enabled")
+    }
 
     let player = AudioPlayerService.shared
     private let lanClient = LanRemoteClient()
@@ -360,13 +366,23 @@ final class MainViewModel: ObservableObject {
     // MARK: - Auto-Updater (GitHub Releases .ipa)
 
     func checkForUpdates() async {
-        guard let url = URL(string: "https://api.github.com/repos/Miffle/Posluchac/releases/latest") else { return }
+        let urlString = betaUpdatesEnabled
+            ? "https://api.github.com/repos/Miffle/Posluchac/releases?per_page=10"
+            : "https://api.github.com/repos/Miffle/Posluchac/releases/latest"
+        guard let url = URL(string: urlString) else { return }
         var req = URLRequest(url: url, timeoutInterval: 8)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return }
-            let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+            let release: GitHubRelease
+            if betaUpdatesEnabled {
+                let list = try JSONDecoder().decode([GitHubRelease].self, from: data)
+                guard let first = list.first(where: { !($0.draft ?? false) }) else { return }
+                release = first
+            } else {
+                release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+            }
             let remoteVersion = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
             let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
             guard isVersionNewer(remoteVersion, than: currentVersion) else { return }
@@ -423,6 +439,19 @@ final class MainViewModel: ObservableObject {
             if r != c { return r > c }
         }
         return false
+    }
+
+    func handleShareDeepLink(_ url: URL) async {
+        activeTab = .downloads
+        let raw = url.absoluteString
+        let err: String? = await Task.detached(priority: .userInitiated) {
+            GoCoreBridge.shared.downloadSharedTrack(rawURL: raw)
+        }.value
+        if let err {
+            statusBanner = "Ошибка ссылки: \(err)"
+        } else {
+            await pollDownloadsOnce()
+        }
     }
 
     func openExternalAudioFile(_ url: URL) async {

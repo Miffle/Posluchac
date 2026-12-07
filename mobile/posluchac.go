@@ -16,6 +16,7 @@ import (
 	"github.com/user/torrent-player/internal/library"
 	"github.com/user/torrent-player/internal/lyrics"
 	"github.com/user/torrent-player/internal/search"
+	"github.com/user/torrent-player/internal/share"
 	"github.com/user/torrent-player/internal/sources"
 	torrentpkg "github.com/user/torrent-player/internal/torrent"
 )
@@ -297,6 +298,101 @@ func GetLyrics(artist, title, album string, durationSec float64, filePath string
 		return toJSON(&lyrics.Result{Found: false})
 	}
 	return toJSON(res)
+}
+
+// GetCacheStats returns JSON {"sizeBytes": ..., "limitMB": ...}.
+func GetCacheStats() string {
+	if engine == nil {
+		return `{"sizeBytes":0,"limitMB":0}`
+	}
+	return toJSON(engine.GetCacheStats())
+}
+
+// SetCacheLimitMB sets the maximum torrent cache size in MB (0 = unlimited).
+func SetCacheLimitMB(limitMB int) string {
+	if engine == nil {
+		return "not initialized"
+	}
+	if err := engine.SetCacheLimitMB(limitMB); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// ClearCache deletes inactive cached files and returns JSON {"freedBytes": ..., "error": "..."}.
+func ClearCache() string {
+	if engine == nil {
+		return `{"freedBytes":0,"error":"not initialized"}`
+	}
+	freed, err := engine.ClearCache("")
+	if err != nil {
+		return toJSON(map[string]any{"freedBytes": freed, "error": err.Error()})
+	}
+	return toJSON(map[string]any{"freedBytes": freed})
+}
+
+// BuildShareLink creates a web share URL for a torrent track.
+func BuildShareLink(infoHash, filePath, artist, title string) string {
+	u, err := share.BuildWebURL(share.Payload{
+		InfoHash: infoHash,
+		FilePath: filePath,
+		Artist:   artist,
+		Title:    title,
+	})
+	if err != nil {
+		return toJSON(map[string]string{"error": err.Error()})
+	}
+	return toJSON(map[string]string{"url": u})
+}
+
+// ParseShareLink parses a posluchac:// or https:// share link into JSON Payload.
+func ParseShareLink(rawURL string) string {
+	p, err := share.ParseLink(rawURL)
+	if err != nil {
+		return toJSON(map[string]string{"error": err.Error()})
+	}
+	return toJSON(p)
+}
+
+// DownloadSharedTrack parses a share link, fetches torrent metadata, and downloads only the shared file.
+func DownloadSharedTrack(rawURL string) string {
+	if engine == nil {
+		return toJSON(map[string]string{"error": "torrent engine not initialized"})
+	}
+	p, err := share.ParseLink(rawURL)
+	if err != nil {
+		return toJSON(map[string]string{"error": err.Error()})
+	}
+
+	magnet := "magnet:?xt=urn:btih:" + p.InfoHash
+	infoHash, files, err := engine.AddMagnetPending(magnet)
+	if err != nil {
+		return toJSON(map[string]string{"error": err.Error()})
+	}
+
+	matchedPath := ""
+	targetBase := filepath.Base(p.FilePath)
+	for _, f := range files {
+		if f.Path == p.FilePath || filepath.Base(f.Path) == targetBase {
+			matchedPath = f.Path
+			break
+		}
+	}
+	if matchedPath == "" {
+		engine.CancelPendingTorrent(infoHash)
+		return toJSON(map[string]string{"error": "shared file not found in torrent"})
+	}
+
+	if err := engine.DownloadSelectedFiles(infoHash, []string{matchedPath}); err != nil {
+		return toJSON(map[string]string{"error": err.Error()})
+	}
+
+	return toJSON(map[string]string{
+		"infoHash": infoHash,
+		"filePath": matchedPath,
+		"artist":   p.Artist,
+		"title":    p.Title,
+	})
 }
 
 func toJSON(v any) string {

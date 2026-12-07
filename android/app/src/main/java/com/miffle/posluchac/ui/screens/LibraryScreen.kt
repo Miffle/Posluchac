@@ -45,6 +45,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -169,8 +171,36 @@ fun LibraryScreen(vm: MainViewModel) {
         ) {
             Text("Медиатека", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Row {
-                IconButton(onClick = { vm.checkForUpdates(manual = true) }) {
-                    Icon(Icons.Default.SystemUpdate, contentDescription = "Проверить обновления", tint = AccentAmber)
+                val betaUpdates by vm.betaUpdatesEnabled.collectAsState()
+                var showUpdateMenu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { showUpdateMenu = true }) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = "Обновления", tint = AccentAmber)
+                    }
+                    DropdownMenu(
+                        expanded = showUpdateMenu,
+                        onDismissRequest = { showUpdateMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Проверить обновления") },
+                            onClick = {
+                                showUpdateMenu = false
+                                vm.checkForUpdates(manual = true)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Бета-обновления (Pre-release)") },
+                            trailingIcon = {
+                                Checkbox(
+                                    checked = betaUpdates,
+                                    onCheckedChange = null
+                                )
+                            },
+                            onClick = {
+                                vm.setBetaUpdatesEnabled(!betaUpdates)
+                            }
+                        )
+                    }
                 }
                 IconButton(onClick = { showFolderDialog = true }) {
                     Icon(Icons.Default.FolderOpen, contentDescription = "Выбрать папку", tint = AccentAmber)

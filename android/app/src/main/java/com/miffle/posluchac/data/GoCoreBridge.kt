@@ -1,6 +1,7 @@
 package com.miffle.posluchac.data
 
 import kotlinx.serialization.json.Json
+import org.json.JSONObject
 
 /**
  * Reflection bridge to the Go mobile AAR (`mobile.Mobile`) built by `gomobile bind`.
@@ -92,5 +93,11 @@ object GoCoreBridge {
         runCatching {
             cls.getMethod("cancelPendingTorrent", String::class.java).invoke(null, infoHash)
         }
+    }
+
+    fun downloadSharedTrack(rawUrl: String): JSONObject {
+        val cls = mobileClass ?: return JSONObject().put("error", "Go core AAR not bundled")
+        val raw = cls.getMethod("downloadSharedTrack", String::class.java).invoke(null, rawUrl) as? String ?: "{}"
+        return runCatching { JSONObject(raw) }.getOrDefault(JSONObject())
     }
 }

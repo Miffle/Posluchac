@@ -87,13 +87,13 @@ func (p *Player) SetOnTrackEnded(cb func()) {
 	p.onTrackEnded = cb
 }
 
-func (p *Player) playStreamerLocked() {
+func (p *Player) playStreamerLocked(paused bool) {
 	var resampled beep.Streamer = p.streamer
 	if p.format.SampleRate != sampleRate {
 		resampled = beep.Resample(4, p.format.SampleRate, sampleRate, p.streamer)
 	}
 
-	p.ctrl = &beep.Ctrl{Streamer: resampled, Paused: false}
+	p.ctrl = &beep.Ctrl{Streamer: resampled, Paused: paused}
 	p.vol = &effects.Volume{
 		Streamer: p.ctrl,
 		Base:     2,
@@ -116,6 +116,15 @@ func (p *Player) playStreamerLocked() {
 // Play opens an audio stream from r and starts playback.
 // ext must be the file extension (e.g. ".mp3", ".flac").
 func (p *Player) Play(r io.ReadSeekCloser, ext string, track TrackInfo) error {
+	return p.loadTrack(r, ext, track, false, 0)
+}
+
+// LoadPaused opens an audio stream from r, seeks to positionSec, and leaves playback paused.
+func (p *Player) LoadPaused(r io.ReadSeekCloser, ext string, track TrackInfo, positionSec float64) error {
+	return p.loadTrack(r, ext, track, true, positionSec)
+}
+
+func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, startPaused bool, positionSec float64) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -130,9 +139,23 @@ func (p *Player) Play(r io.ReadSeekCloser, ext string, track TrackInfo) error {
 	p.streamer = streamer
 	p.format = format
 	p.track = &track
-	p.state = StatePlaying
 
-	p.playStreamerLocked()
+	if positionSec > 0 && format.SampleRate > 0 {
+		samplePos := format.SampleRate.N(time.Duration(positionSec * float64(time.Second)))
+		if maxLen := streamer.Len(); maxLen > 0 && samplePos > maxLen {
+			samplePos = maxLen
+		}
+		if samplePos > 0 {
+			_ = streamer.Seek(samplePos)
+		}
+	}
+
+	if startPaused {
+		p.state = StatePaused
+	} else {
+		p.state = StatePlaying
+	}
+	p.playStreamerLocked(startPaused)
 
 	return nil
 }
@@ -150,7 +173,7 @@ func (p *Player) Pause() {
 		if p.streamer.Len() > 0 && p.streamer.Position() >= p.streamer.Len() {
 			_ = p.streamer.Seek(0)
 		}
-		p.playStreamerLocked()
+		p.playStreamerLocked(false)
 		p.state = StatePlaying
 		return
 	}
@@ -192,7 +215,7 @@ func (p *Player) SeekTo(seconds float64) error {
 		if err != nil {
 			return err
 		}
-		p.playStreamerLocked()
+		p.playStreamerLocked(false)
 		p.state = StatePlaying
 		return nil
 	}

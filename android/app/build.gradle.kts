@@ -13,8 +13,8 @@ android {
         applicationId = "com.miffle.posluchac"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10602
-        versionName = "1.6.2"
+        versionCode = 10700
+        versionName = "1.7.0"
     }
 
     signingConfigs {
