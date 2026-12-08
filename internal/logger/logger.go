@@ -41,7 +41,7 @@ var (
 	logDir  string
 	logPath string
 
-	secretParamRe  = regexp.MustCompile(`(?i)([?&](?:apikey|api_key|jackett_apikey|pin|passkey|password|token|secret)=)([^&\s]+)`)
+	secretParamRe  = regexp.MustCompile(`(?i)([?&](?:apikey|api_key|jackett_apikey|pin|passkey|password|token|secret|pk|uk|auth)=)([^&\s]+)`)
 	cookieHeaderRe = regexp.MustCompile(`(?i)(cookie:\s*)([^\r\n]+)`)
 )
 

@@ -124,6 +124,7 @@ type Engine struct {
 	exportingMu       sync.Mutex
 	exportingFiles    map[string]bool
 	lastDiagLogAt     time.Time
+	lastFullDiagLogAt time.Time
 	dhtNodesMu        *sync.Mutex
 	dhtNodes          map[string]struct{}
 	dhtStopCh         chan struct{}
@@ -1375,6 +1376,13 @@ func (e *Engine) ExportStreamedFile(infoHash, fileName, destDir string, timeout 
 // GetProgress returns download/upload progress accurately calculated for selected files,
 // and automatically exports completed selected files to the user's Music/TorrentPlayer directory.
 func (e *Engine) GetProgress() []DownloadProgress {
+	var emitFullDiag bool
+	defer func() {
+		if emitFullDiag {
+			logger.Debug("torrent-peers", "\n%s", e.DiagnosticStatus())
+		}
+	}()
+
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -1606,17 +1614,23 @@ func (e *Engine) GetProgress() []DownloadProgress {
 
 	if logger.IsDevMode() && len(result) > 0 && now.Sub(e.lastDiagLogAt) >= 5*time.Second {
 		e.lastDiagLogAt = now
+		hasDownloading := false
 		for _, mt := range e.torrents {
 			if mt.T == nil || mt.State == StatePaused {
 				continue
 			}
 			st := mt.T.Stats()
 			if mt.State == StateDownloading || mt.downloadSpeed > 0 {
+				hasDownloading = true
 				logger.Debug("torrent-stat", "%s (%q) state=%s dl=%.1fKB/s ul=%.1fKB/s seeds=%d active=%d halfOpen=%d pending=%d total=%d chunks=%d/%d/%d bytesRead=%d",
 					mt.InfoHash[:8], mt.Name, mt.State, mt.downloadSpeed/1024, mt.uploadSpeed/1024,
 					st.ConnectedSeeders, st.ActivePeers, st.HalfOpenPeers, st.PendingPeers, st.TotalPeers,
 					st.ChunksReadUseful.Int64(), st.ChunksRead.Int64(), st.ChunksWritten.Int64(), st.BytesReadData.Int64())
 			}
+		}
+		if hasDownloading && now.Sub(e.lastFullDiagLogAt) >= 15*time.Second {
+			e.lastFullDiagLogAt = now
+			emitFullDiag = true
 		}
 	}
 
