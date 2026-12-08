@@ -83,7 +83,6 @@ var defaultPublicTrackers = [][]string{
 	{"udp://open.demonii.com:1337/announce"},
 	{"udp://tracker.openbittorrent.com:6969/announce"},
 	{"http://tracker.opentrackr.org:1337/announce"},
-	{"https://tracker.tamersunion.org:443/announce"},
 }
 
 func injectPublicTrackers(spec *torrent.TorrentSpec) {
@@ -174,7 +173,7 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		return true
 	}
 	cfg.DisablePEX = false
-	cfg.DisableUTP = true // Pure-Go uTP (-tags disable_libutp) uses a global mutex and small windows; use TCP for peer data while keeping UDP for DHT/trackers.
+	cfg.DisableUTP = false // Keep uTP enabled alongside TCP so peers behind NAT/CGNAT (and ut_holepunch) remain reachable without VPN.
 	cfg.EstablishedConnsPerTorrent = 80
 	cfg.HalfOpenConnsPerTorrent = 40
 	cfg.TotalHalfOpenConns = 150
