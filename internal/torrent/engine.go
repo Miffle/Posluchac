@@ -198,7 +198,25 @@ func (e *Engine) Close() {
 
 // GetDownloadDir returns the user-facing export directory.
 func (e *Engine) GetDownloadDir() string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
 	return e.exportDir
+}
+
+// SetExportDir updates the user-facing export directory at runtime and ensures it exists.
+func (e *Engine) SetExportDir(dir string) error {
+	clean := filepath.Clean(strings.TrimSpace(dir))
+	if clean == "" || clean == "." {
+		return fmt.Errorf("empty export directory")
+	}
+	if err := os.MkdirAll(clean, 0o755); err != nil {
+		return fmt.Errorf("create export dir: %w", err)
+	}
+	e.mu.Lock()
+	e.exportDir = clean
+	e.mu.Unlock()
+	logger.Info("torrent", "exportDir updated to %s", clean)
+	return nil
 }
 
 // GetCacheStats returns the current size of cacheDir in bytes and the configured limit in MB (0 = unlimited).

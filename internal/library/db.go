@@ -474,6 +474,32 @@ func (l *DB) FindTrackByTitleArtist(title, artist string) (*Track, error) {
 	return t, nil
 }
 
+// SetDefaultFolder marks path as the sole default library folder (adding it if missing).
+// Previous default folders remain registered as non-default library folders so existing music stays indexed.
+func (l *DB) SetDefaultFolder(path string) error {
+	path = filepath.Clean(strings.TrimSpace(path))
+	if path == "" || path == "." {
+		return fmt.Errorf("empty folder path")
+	}
+	tx, err := l.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`UPDATE library_folders SET is_default = 0 WHERE is_default != 0`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		INSERT INTO library_folders (path, is_default)
+		VALUES (?, 1)
+		ON CONFLICT(path) DO UPDATE SET is_default = 1
+	`, path); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // AddFolder adds a new library folder to scan.
 func (l *DB) AddFolder(path string, isDefault bool) (int64, error) {
 	path = filepath.Clean(strings.TrimSpace(path))

@@ -398,6 +398,7 @@ func (e *Engine) AddTorrentFile(filePath string) (string, error) {
 func (e *Engine) buildFileList(t *torrent.Torrent, infoHash string, audioOnly bool) []FileInfo {
 	e.mu.RLock()
 	mt := e.torrents[infoHash]
+	exportDir := e.exportDir
 	var matcher selectionMatcher
 	isSelective := false
 	if mt != nil && !mt.DownloadAll && len(mt.SelectedPaths) > 0 {
@@ -414,7 +415,7 @@ func (e *Engine) buildFileList(t *torrent.Torrent, infoHash string, audioOnly bo
 		size := f.Length()
 		completed := f.BytesCompleted()
 
-		exportedPath := filepath.Join(e.exportDir, f.Path())
+		exportedPath := filepath.Join(exportDir, f.Path())
 		isExported := false
 		if fi, err := os.Stat(exportedPath); err == nil && fi.Size() > 0 {
 			isExported = true
@@ -463,6 +464,7 @@ func (e *Engine) GetProgress() []DownloadProgress {
 	needRebalance := false
 
 	e.mu.Lock()
+	exportDir := e.exportDir
 	result := make([]DownloadProgress, 0, len(e.torrents))
 
 	for _, mt := range e.torrents {
@@ -564,7 +566,7 @@ func (e *Engine) GetProgress() []DownloadProgress {
 			total += fLen
 			fComp := f.BytesCompleted()
 
-			dst := filepath.Join(e.exportDir, f.Path())
+			dst := filepath.Join(exportDir, f.Path())
 			if fi, statErr := os.Stat(dst); statErr == nil && fi.Size() >= fLen && fLen > 0 {
 				fComp = fLen
 			} else if f.BytesCompleted() == fLen && fLen > 0 {
@@ -724,7 +726,8 @@ func (e *Engine) recoverPeers(t *torrent.Torrent, infoHash string) {
 
 // GetFileDiskPath returns the path on disk for a file, checking exportDir first, then cacheDir.
 func (e *Engine) GetFileDiskPath(infoHash, relPath string) string {
-	exported := filepath.Join(e.exportDir, relPath)
+	exportDir := e.GetDownloadDir()
+	exported := filepath.Join(exportDir, relPath)
 	if fi, err := os.Stat(exported); err == nil && fi.Size() > 0 {
 		return exported
 	}
@@ -827,7 +830,7 @@ func (e *Engine) RemoveTorrent(infoHash string, deleteFiles bool) error {
 		}
 		_ = os.RemoveAll(cacheSub)
 		if deleteFiles {
-			_ = os.RemoveAll(filepath.Join(e.exportDir, name))
+			_ = os.RemoveAll(filepath.Join(e.GetDownloadDir(), name))
 		}
 	}
 	e.rebalanceConnectionBudgets()
@@ -922,7 +925,7 @@ func (e *Engine) RemoveFileFromTorrent(infoHash, filePath string) error {
 			e.storage.ReleaseFile(cached)
 		}
 		_ = os.Remove(cached)
-		_ = os.Remove(filepath.Join(e.exportDir, removeRel))
+		_ = os.Remove(filepath.Join(e.GetDownloadDir(), removeRel))
 	}
 
 	e.updateTorrentSelection(infoHash, updated, false)
@@ -990,6 +993,7 @@ func (e *Engine) RemoveFileFromAllTorrents(filePath, fileName string) {
 	}
 	e.mu.Unlock()
 
+	exportDir := e.GetDownloadDir()
 	for _, w := range works {
 		applySelection(w.t, false, w.updated)
 		cached := filepath.Join(e.cacheDir, w.removeRel)
@@ -997,7 +1001,7 @@ func (e *Engine) RemoveFileFromAllTorrents(filePath, fileName string) {
 			e.storage.ReleaseFile(cached)
 		}
 		_ = os.Remove(cached)
-		_ = os.Remove(filepath.Join(e.exportDir, w.removeRel))
+		_ = os.Remove(filepath.Join(exportDir, w.removeRel))
 		e.updateTorrentSelection(w.infoHash, w.updated, false)
 	}
 }

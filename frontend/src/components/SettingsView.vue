@@ -316,6 +316,26 @@ async function handleToggleLAN(enabled: boolean) {
   }
 }
 
+async function handleChooseDownloadDir() {
+  try {
+    const updated = await settings.chooseDownloadDir()
+    if (updated) {
+      dialog.toast(t('settings.downloadDirUpdated'), 'success')
+    }
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
+async function handleResetDownloadDir() {
+  try {
+    await settings.resetDownloadDir()
+    dialog.toast(t('settings.downloadDirUpdated'), 'success')
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
 async function handleAddFolder() {
   const added = await settings.addFolderDialog()
   if (added) {
@@ -505,9 +525,21 @@ async function handleToggleBetaUpdates(enabled: boolean) {
             <FolderOpen :size="15" :stroke-width="1.8" class="path-icon" />
             <span class="path-text">{{ settings.downloadDir || t('common.loading') }}</span>
           </div>
-          <button class="action-btn" @click="settings.openFolder">
-            <span>{{ t('settings.openFolder') }}</span>
-          </button>
+          <div class="storage-actions">
+            <button class="action-btn" @click="handleChooseDownloadDir">
+              <span>{{ t('settings.chooseDownloadDir') }}</span>
+            </button>
+            <button class="secondary-btn" @click="settings.openFolder">
+              <span>{{ t('settings.openFolder') }}</span>
+            </button>
+            <button
+              v-if="settings.defaultDownloadDir && settings.downloadDir && settings.downloadDir !== settings.defaultDownloadDir"
+              class="secondary-btn"
+              @click="handleResetDownloadDir"
+            >
+              <span>{{ t('settings.resetDownloadDir') }}</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -1208,6 +1240,13 @@ async function handleToggleBetaUpdates(enabled: boolean) {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-wrap: wrap;
+}
+
+.storage-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex-wrap: wrap;
 }
 

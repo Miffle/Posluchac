@@ -999,3 +999,43 @@ func TestCacheManagement_EnforceAndClear(t *testing.T) {
 		t.Errorf("expected exportDir file to remain untouched after ClearCache: %v", err)
 	}
 }
+
+func TestSetExportDir(t *testing.T) {
+	base := t.TempDir()
+	initialExport := filepath.Join(base, "music-1")
+	e := &Engine{
+		cacheDir:  filepath.Join(base, "cache"),
+		exportDir: initialExport,
+	}
+
+	if got := e.GetDownloadDir(); got != initialExport {
+		t.Fatalf("expected initial GetDownloadDir=%q, got %q", initialExport, got)
+	}
+	if err := e.SetExportDir("   "); err == nil {
+		t.Fatalf("expected error for empty export directory")
+	}
+
+	nextExport := filepath.Join(base, "music-2", "nested")
+	if err := e.SetExportDir(nextExport); err != nil {
+		t.Fatalf("SetExportDir: %v", err)
+	}
+	if got := e.GetDownloadDir(); got != filepath.Clean(nextExport) {
+		t.Fatalf("expected updated GetDownloadDir=%q, got %q", filepath.Clean(nextExport), got)
+	}
+	if fi, err := os.Stat(nextExport); err != nil || !fi.IsDir() {
+		t.Fatalf("expected SetExportDir to create directory %q: %v", nextExport, err)
+	}
+
+	// Verify GetFileDiskPath resolves against the updated exportDir.
+	trackRel := filepath.Join("Artist", "01.flac")
+	trackAbs := filepath.Join(nextExport, trackRel)
+	if err := os.MkdirAll(filepath.Dir(trackAbs), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(trackAbs, []byte("audio"), 0o644); err != nil {
+		t.Fatalf("write exported track: %v", err)
+	}
+	if got := e.GetFileDiskPath("hash", trackRel); got != trackAbs {
+		t.Errorf("expected GetFileDiskPath=%q, got %q", trackAbs, got)
+	}
+}

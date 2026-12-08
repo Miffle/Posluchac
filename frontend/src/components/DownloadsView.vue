@@ -19,8 +19,9 @@ import {
 import { useDownloadsStore } from '../store/downloads'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
+import { useSettingsStore } from '../store/settings'
 import { useI18n } from '../i18n'
-import { GetDownloadDir, OpenDownloadFolder, OpenFileInFolder } from '../../wailsjs/go/main/App'
+import { OpenDownloadFolder, OpenFileInFolder } from '../../wailsjs/go/main/App'
 
 const props = defineProps<{
   active?: boolean
@@ -29,11 +30,12 @@ const props = defineProps<{
 const downloads = useDownloadsStore()
 const player = usePlayerStore()
 const dialog = useDialogStore()
+const settings = useSettingsStore()
 const { t } = useI18n()
-const downloadDir = ref('')
 
 watch(() => props.active, (isActive) => {
   if (isActive) {
+    settings.loadDownloadDir()
     downloads.refreshProgress()
   }
 })
@@ -51,13 +53,20 @@ const sortedDownloads = computed(() => {
 })
 
 onMounted(async () => {
-  try {
-    downloadDir.value = await GetDownloadDir()
-  } catch {
-    /* ignore */
-  }
+  await settings.loadDownloadDir()
   await downloads.refreshProgress()
 })
+
+async function chooseDownloadFolder() {
+  try {
+    const updated = await settings.chooseDownloadDir()
+    if (updated) {
+      dialog.toast(t('settings.downloadDirUpdated'), 'success')
+    }
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
 
 async function openFolder() {
   try {
@@ -188,10 +197,11 @@ async function onDeleteTorrent(d: any) {
     <div class="view-header">
       <div>
         <h1>{{ t('downloads.title') }}</h1>
-        <div class="dl-path-hint" v-if="downloadDir" :title="downloadDir">
+        <div class="dl-path-hint" v-if="settings.downloadDir" :title="settings.downloadDir">
           <Folder :size="12" :stroke-width="1.8" />
           <span>{{ t('downloads.saveFolder') }}</span>
-          <code>{{ downloadDir }}</code>
+          <code>{{ settings.downloadDir }}</code>
+          <button class="btn-inline-change" @click="chooseDownloadFolder">{{ t('downloads.changeFolder') }}</button>
         </div>
       </div>
       <button class="btn btn-ghost" @click="openFolder">
@@ -383,6 +393,7 @@ async function onDeleteTorrent(d: any) {
 .dl-path-hint {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
   color: var(--text2);
@@ -396,6 +407,20 @@ async function onDeleteTorrent(d: any) {
   border: 1px solid var(--border);
   padding: 2px 6px;
   border-radius: 4px;
+}
+.btn-inline-change {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--text1);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.btn-inline-change:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .empty-state { text-align: center; padding: 64px 0; color: var(--text2); }

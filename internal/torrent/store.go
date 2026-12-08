@@ -277,6 +277,7 @@ func (e *Engine) syncExportToCache(t *torrent.Torrent) bool {
 	if t == nil || t.Info() == nil {
 		return false
 	}
+	exportDir := e.GetDownloadDir()
 	imported := false
 	for _, f := range t.Files() {
 		fLen := f.Length()
@@ -284,7 +285,7 @@ func (e *Engine) syncExportToCache(t *torrent.Torrent) bool {
 			continue
 		}
 		dstInCache := filepath.Join(e.cacheDir, f.Path())
-		srcInExport := filepath.Join(e.exportDir, f.Path())
+		srcInExport := filepath.Join(exportDir, f.Path())
 
 		cacheFi, cacheErr := os.Stat(dstInCache)
 		exportFi, exportErr := os.Stat(srcInExport)

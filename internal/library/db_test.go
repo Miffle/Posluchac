@@ -57,3 +57,46 @@ func TestUpdateTrackMetadata(t *testing.T) {
 		t.Errorf("expected Genre 'Rock', got '%s'", updated.Genre)
 	}
 }
+
+func TestSetDefaultFolder(t *testing.T) {
+	tmpDir := t.TempDir()
+	db, err := Open(filepath.Join(tmpDir, "test_folders.db"))
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer db.Close()
+
+	dirA := filepath.Join(tmpDir, "MusicA")
+	dirB := filepath.Join(tmpDir, "MusicB")
+
+	if err := db.SetDefaultFolder(dirA); err != nil {
+		t.Fatalf("SetDefaultFolder(dirA): %v", err)
+	}
+	if err := db.SetDefaultFolder(dirB); err != nil {
+		t.Fatalf("SetDefaultFolder(dirB): %v", err)
+	}
+
+	folders, err := db.ListFolders()
+	if err != nil {
+		t.Fatalf("ListFolders: %v", err)
+	}
+	if len(folders) != 2 {
+		t.Fatalf("expected 2 folders kept in library, got %d", len(folders))
+	}
+
+	defaultCount := 0
+	var defaultPath string
+	for _, f := range folders {
+		if f.IsDefault {
+			defaultCount++
+			defaultPath = f.Path
+		}
+	}
+	if defaultCount != 1 || defaultPath != filepath.Clean(dirB) {
+		t.Fatalf("expected sole default folder %q, got count=%d path=%q", dirB, defaultCount, defaultPath)
+	}
+
+	if err := db.SetDefaultFolder("   "); err == nil {
+		t.Errorf("expected error for empty folder path")
+	}
+}

@@ -55,7 +55,9 @@ type App struct {
 	discord      *discord.Client
 	lanServer    *lan.Server
 	dataDir         string
+	downloadDirMu   sync.RWMutex
 	downloadDir     string
+	defaultDlDir    string
 	readySources    chan struct{}
 	deepLinkMu      sync.Mutex
 	pendingDeepLink string
@@ -85,6 +87,7 @@ func NewApp() *App {
 	return &App{
 		dataDir:      dataDir,
 		downloadDir:  dlDir,
+		defaultDlDir: dlDir,
 		lyrics:       lyrics.NewClient(),
 		discord:      discord.NewClient(""),
 		readySources: make(chan struct{}),
@@ -95,13 +98,11 @@ func NewApp() *App {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 
-	dlDir := a.downloadDir
+	dlDir := a.GetDownloadDir()
 	cacheDir := filepath.Join(a.dataDir, "torrent-cache")
 	logDir := filepath.Join(a.dataDir, "logs")
-	_ = os.MkdirAll(dlDir, 0o755)
 	_ = os.MkdirAll(cacheDir, 0o755)
 	_ = logger.Init(logDir)
-	logger.Info("app", "startup: version=%s os=%s/%s dataDir=%s devMode=%v", updater.CurrentVersion, goruntime.GOOS, goruntime.GOARCH, a.dataDir, a.devMode)
 
 	dbPath := filepath.Join(a.dataDir, "library.db")
 
@@ -115,8 +116,23 @@ func (a *App) startup(ctx context.Context) {
 
 	var sqlDB *sql.DB
 	if a.library != nil {
-		_, _ = a.library.AddFolder(dlDir, true)
 		sqlDB = a.library.SQLDB()
+		if sqlDB != nil {
+			var savedDlDir string
+			if scanErr := sqlDB.QueryRow(`SELECT value FROM app_settings WHERE key = 'download_dir'`).Scan(&savedDlDir); scanErr == nil {
+				cleaned := filepath.Clean(strings.TrimSpace(savedDlDir))
+				if cleaned != "" && cleaned != "." {
+					if mkErr := os.MkdirAll(cleaned, 0o755); mkErr == nil {
+						dlDir = cleaned
+						a.downloadDirMu.Lock()
+						a.downloadDir = dlDir
+						a.downloadDirMu.Unlock()
+					}
+				}
+			}
+		}
+		_ = os.MkdirAll(dlDir, 0o755)
+		_ = a.library.SetDefaultFolder(dlDir)
 
 		// Initialize Jackett table before background AutoSync starts writing to SQLite
 		a.jackett, a.jackettErr = search.NewJackettManager(sqlDB)
@@ -134,7 +150,10 @@ func (a *App) startup(ctx context.Context) {
 			// Start background auto-sync (refreshes stale sources every 24 h).
 			a.sources.StartAutoSync()
 		}
+	} else {
+		_ = os.MkdirAll(dlDir, 0o755)
 	}
+	logger.Info("app", "startup: version=%s os=%s/%s dataDir=%s downloadDir=%s devMode=%v", updater.CurrentVersion, goruntime.GOOS, goruntime.GOARCH, a.dataDir, dlDir, a.devMode)
 	a.scraper = sources.NewScraper()
 	close(a.readySources)
 
@@ -945,7 +964,7 @@ func (a *App) BuildShareLink(infoHash, filePath, artist, title string) (string, 
 	resolvedPath := strings.TrimSpace(filePath)
 
 	if (resolvedHash == "" || strings.EqualFold(resolvedHash, "local")) && a.engine != nil {
-		if h, p, ok := a.engine.FindTorrentForLocalFile(resolvedPath, a.downloadDir); ok {
+		if h, p, ok := a.engine.FindTorrentForLocalFile(resolvedPath, a.GetDownloadDir()); ok {
 			resolvedHash = h
 			resolvedPath = p
 			if a.library != nil && a.library.SQLDB() != nil {
@@ -1069,7 +1088,7 @@ func (a *App) openAndLoadTrack(infoHash, filePath string, paused bool, positionS
 	// Check if this file already exists locally on disk in Music/TorrentPlayer
 	diskPath := filePath
 	if !filepath.IsAbs(diskPath) {
-		diskPath = filepath.Join(a.downloadDir, filePath)
+		diskPath = filepath.Join(a.GetDownloadDir(), filePath)
 	}
 
 	if fi, statErr := os.Stat(diskPath); statErr == nil && !fi.IsDir() && fi.Size() > 0 {
@@ -1362,7 +1381,7 @@ func (a *App) ImportTrackToLibrary(infoHash, filePath string) (library.Track, er
 	}
 
 	name := filepath.Base(filePath)
-	artist, album, title, year := parseSmartAudioInfo(a.downloadDir, filePath, tags)
+	artist, album, title, year := parseSmartAudioInfo(a.GetDownloadDir(), filePath, tags)
 
 	track := library.Track{
 		InfoHash: infoHash,
@@ -1398,7 +1417,7 @@ func (a *App) IsCurrentTrackSaved() bool {
 		return true
 	}
 	// Check if exported file exists on disk and is in library
-	diskPath := filepath.Join(a.downloadDir, st.Track.FilePath)
+	diskPath := filepath.Join(a.GetDownloadDir(), st.Track.FilePath)
 	if t, err := a.library.GetTrackByPath(diskPath); err == nil && t != nil {
 		return true
 	}
@@ -1438,7 +1457,8 @@ func (a *App) SaveCurrentStreamedTrack() (*library.Track, error) {
 	if a.engine == nil {
 		return nil, fmt.Errorf("torrent engine not initialized")
 	}
-	exportedPath, err := a.engine.ExportStreamedFile(infoHash, filePath, a.downloadDir, 60*time.Second)
+	dlDir := a.GetDownloadDir()
+	exportedPath, err := a.engine.ExportStreamedFile(infoHash, filePath, dlDir, 60*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("export track: %w", err)
 	}
@@ -1450,7 +1470,7 @@ func (a *App) SaveCurrentStreamedTrack() (*library.Track, error) {
 	}
 
 	fileName := filepath.Base(exportedPath)
-	artist, album, title, year := parseSmartAudioInfo(a.downloadDir, exportedPath, tags)
+	artist, album, title, year := parseSmartAudioInfo(dlDir, exportedPath, tags)
 
 	var durationSec float64
 	if st.DurationSec > 0 {
@@ -1683,13 +1703,81 @@ func (a *App) ImportPlaylist() (*library.Playlist, error) {
 
 // GetDownloadDir returns the music downloads folder path.
 func (a *App) GetDownloadDir() string {
+	a.downloadDirMu.RLock()
+	defer a.downloadDirMu.RUnlock()
 	return a.downloadDir
+}
+
+// GetDefaultDownloadDir returns the built-in default music downloads folder path.
+func (a *App) GetDefaultDownloadDir() string {
+	return a.defaultDlDir
+}
+
+// ChooseDownloadDirDialog opens the system directory picker to select a new download folder.
+func (a *App) ChooseDownloadDirDialog() (string, error) {
+	opts := runtime.OpenDialogOptions{
+		Title: "Выберите папку для загрузок / Select Download Folder",
+	}
+	cur := a.GetDownloadDir()
+	if cur != "" {
+		if fi, err := os.Stat(cur); err == nil && fi.IsDir() {
+			opts.DefaultDirectory = cur
+		}
+	}
+	return runtime.OpenDirectoryDialog(a.ctx, opts)
+}
+
+// SetDownloadDir updates the music download folder, persists it to SQLite,
+// updates the torrent engine export directory, and sets it as the default library folder.
+func (a *App) SetDownloadDir(dir string) (string, error) {
+	cleaned := filepath.Clean(strings.TrimSpace(dir))
+	if cleaned == "" || cleaned == "." {
+		return "", fmt.Errorf("invalid download directory")
+	}
+	if err := os.MkdirAll(cleaned, 0o755); err != nil {
+		return "", fmt.Errorf("cannot create directory: %w", err)
+	}
+
+	if a.engine != nil {
+		if err := a.engine.SetExportDir(cleaned); err != nil {
+			return "", err
+		}
+	}
+
+	if a.library != nil {
+		if sqlDB := a.library.SQLDB(); sqlDB != nil {
+			if _, err := sqlDB.Exec(`
+				INSERT INTO app_settings (key, value) VALUES ('download_dir', ?)
+				ON CONFLICT(key) DO UPDATE SET value = excluded.value`, cleaned); err != nil {
+				return "", fmt.Errorf("save download_dir setting: %w", err)
+			}
+		}
+		if err := a.library.SetDefaultFolder(cleaned); err != nil {
+			logger.Warn("db", "SetDefaultFolder(%s) failed: %v", cleaned, err)
+		}
+	}
+
+	a.downloadDirMu.Lock()
+	a.downloadDir = cleaned
+	a.downloadDirMu.Unlock()
+
+	logger.Info("app", "downloadDir updated to %s", cleaned)
+	go func() {
+		_, _ = a.ScanLibrary()
+	}()
+	return cleaned, nil
+}
+
+// ResetDownloadDir restores the download folder to the default Music/Posluchac directory.
+func (a *App) ResetDownloadDir() (string, error) {
+	return a.SetDownloadDir(a.defaultDlDir)
 }
 
 // OpenDownloadFolder opens the music downloads folder in Windows Explorer.
 func (a *App) OpenDownloadFolder() error {
-	_ = os.MkdirAll(a.downloadDir, 0o755)
-	return exec.Command("explorer", a.downloadDir).Start()
+	dlDir := a.GetDownloadDir()
+	_ = os.MkdirAll(dlDir, 0o755)
+	return exec.Command("explorer", dlDir).Start()
 }
 
 // OpenFileInFolder opens Explorer and highlights the downloaded file.
@@ -1732,7 +1820,7 @@ func (a *App) DeleteLibraryTrack(trackID int64, deleteFile bool) error {
 	if deleteFile && track.FilePath != "" {
 		diskPath := track.FilePath
 		if !filepath.IsAbs(diskPath) {
-			diskPath = filepath.Join(a.downloadDir, diskPath)
+			diskPath = filepath.Join(a.GetDownloadDir(), diskPath)
 		}
 		_ = os.Remove(diskPath)
 	}
@@ -1799,7 +1887,7 @@ func (a *App) ScanLibrary() (int, error) {
 		folderPaths = append(folderPaths, f.Path)
 	}
 	if len(folderPaths) == 0 {
-		folderPaths = []string{a.downloadDir}
+		folderPaths = []string{a.GetDownloadDir()}
 	}
 
 	count := 0
@@ -2293,7 +2381,7 @@ func (a *App) ExportDiagnosticReport() string {
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("Posluchac v%s (%s/%s)\n", updater.CurrentVersion, goruntime.GOOS, goruntime.GOARCH))
 	sb.WriteString(fmt.Sprintf("Generated: %s | DevMode: %v | Verbose: %v\n", time.Now().Format(time.RFC3339), a.devMode, logger.IsDevMode()))
-	sb.WriteString(fmt.Sprintf("DataDir: %s | DownloadDir: %s\n", a.dataDir, a.downloadDir))
+	sb.WriteString(fmt.Sprintf("DataDir: %s | DownloadDir: %s\n", a.dataDir, a.GetDownloadDir()))
 
 	if a.engine != nil {
 		dl, ul := a.engine.GetSpeedLimits()

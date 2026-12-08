@@ -284,7 +284,7 @@ func (e *Engine) OpenFileReader(infoHash, fileName string) (io.ReadSeekCloser, e
 // and exported (via hard link or atomic copy) to destDir.
 func (e *Engine) ExportStreamedFile(infoHash, fileName, destDir string, timeout time.Duration) (string, error) {
 	if destDir == "" {
-		destDir = e.exportDir
+		destDir = e.GetDownloadDir()
 	}
 	if timeout <= 0 {
 		timeout = 60 * time.Second

@@ -2,6 +2,10 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import {
   GetDownloadDir,
+  GetDefaultDownloadDir,
+  ChooseDownloadDirDialog,
+  SetDownloadDir,
+  ResetDownloadDir,
   OpenDownloadFolder,
   GetTorrentSpeedLimits,
   SetTorrentSpeedLimits,
@@ -40,6 +44,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const savedLang = (localStorage.getItem('posluchac_lang') as Language) || 'ru'
   const language = ref<Language>(savedLang === 'en' ? 'en' : 'ru')
   const downloadDir = ref<string>('')
+  const defaultDownloadDir = ref<string>('')
   const downloadLimitKBps = ref<number>(0)
   const uploadLimitKBps = ref<number>(0)
   const libraryFolders = ref<LibraryFolder[]>([])
@@ -151,10 +156,28 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function loadDownloadDir() {
     try {
-      downloadDir.value = await GetDownloadDir()
+      const [cur, def] = await Promise.all([GetDownloadDir(), GetDefaultDownloadDir()])
+      downloadDir.value = cur
+      defaultDownloadDir.value = def
     } catch {
       // ignore
     }
+  }
+
+  async function chooseDownloadDir(): Promise<string> {
+    const picked = await ChooseDownloadDirDialog()
+    if (!picked) return ''
+    const updated = await SetDownloadDir(picked)
+    downloadDir.value = updated
+    await loadLibraryFolders()
+    return updated
+  }
+
+  async function resetDownloadDir(): Promise<string> {
+    const updated = await ResetDownloadDir()
+    downloadDir.value = updated
+    await loadLibraryFolders()
+    return updated
   }
 
   async function openFolder() {
@@ -230,6 +253,7 @@ export const useSettingsStore = defineStore('settings', () => {
   return {
     language,
     downloadDir,
+    defaultDownloadDir,
     downloadLimitKBps,
     uploadLimitKBps,
     libraryFolders,
@@ -238,6 +262,8 @@ export const useSettingsStore = defineStore('settings', () => {
     autoStartEnabled,
     setLanguage,
     loadDownloadDir,
+    chooseDownloadDir,
+    resetDownloadDir,
     openFolder,
     loadSpeedLimits,
     setSpeedLimits,
