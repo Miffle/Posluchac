@@ -2,7 +2,6 @@ package com.miffle.posluchac.player
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
 import com.miffle.posluchac.data.LanClient
 import com.miffle.posluchac.data.RemoteStatus
 import com.miffle.posluchac.ui.AppStrings
@@ -61,10 +60,11 @@ object RemoteSessionBridge {
         shouldStayConnected = true
         _connectionError.value = null
 
-        // Ensure PlaybackService is started so WebSocket survives screen lock
+        // Keep PlaybackService started while in foreground without forcing an immediate
+        // startForeground() deadline; MediaSessionService promotes itself automatically
+        // once active playback begins.
         runCatching {
-            ContextCompat.startForegroundService(
-                context,
+            context.startService(
                 Intent(context, PlaybackService::class.java)
             )
         }
@@ -108,6 +108,7 @@ object RemoteSessionBridge {
                 if (err == "INVALID_PIN" || err == "Неверный PIN-код") {
                     shouldStayConnected = false
                     _connectionError.value = strings.errInvalidPin
+                    onLocalPlaybackRequested?.invoke()
                 } else if (shouldStayConnected) {
                     if (!err.isNullOrBlank()) {
                         _connectionError.value = strings.errReconnecting
@@ -137,6 +138,7 @@ object RemoteSessionBridge {
         webSocket = null
         _isConnected.value = false
         _connectionError.value = null
+        onLocalPlaybackRequested?.invoke()
     }
 
     fun sendAction(action: String) {
