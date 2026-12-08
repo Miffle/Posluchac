@@ -5,6 +5,8 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.miffle.posluchac.data.LanClient
 import com.miffle.posluchac.data.RemoteStatus
+import com.miffle.posluchac.ui.AppStrings
+import com.miffle.posluchac.ui.RuStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -49,6 +51,9 @@ object RemoteSessionBridge {
     var onStatusForService: ((String, Int, String, RemoteStatus) -> Unit)? = null
     var onLocalPlaybackRequested: (() -> Unit)? = null
 
+    @Volatile
+    var strings: AppStrings = RuStrings
+
     fun connect(context: Context, host: String, port: Int, pin: String) {
         currentHost = host.trim()
         currentPort = port
@@ -76,7 +81,7 @@ object RemoteSessionBridge {
         val p = currentPort
         val code = currentPin
         if (h.isBlank()) {
-            _connectionError.value = "Укажите IP-адрес ПК"
+            _connectionError.value = strings.errSpecifyIp
             shouldStayConnected = false
             return
         }
@@ -100,16 +105,16 @@ object RemoteSessionBridge {
             },
             onClosed = { err ->
                 _isConnected.value = false
-                if (err == "Неверный PIN-код") {
+                if (err == "INVALID_PIN" || err == "Неверный PIN-код") {
                     shouldStayConnected = false
-                    _connectionError.value = err
+                    _connectionError.value = strings.errInvalidPin
                 } else if (shouldStayConnected) {
                     if (!err.isNullOrBlank()) {
-                        _connectionError.value = "Переподключение..."
+                        _connectionError.value = strings.errReconnecting
                     }
                     scheduleReconnect()
                 } else if (!err.isNullOrBlank()) {
-                    _connectionError.value = err
+                    _connectionError.value = if (err == "INVALID_HOST") strings.errInvalidHost else err
                 }
             }
         )

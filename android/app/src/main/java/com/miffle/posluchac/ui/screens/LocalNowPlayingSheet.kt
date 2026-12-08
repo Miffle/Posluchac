@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.miffle.posluchac.ui.Haptics
+import com.miffle.posluchac.ui.LocalStrings
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
 import com.miffle.posluchac.ui.theme.AccentText
@@ -115,6 +116,7 @@ private fun parseLrc(synced: String): List<LrcLine> {
 fun LocalNowPlayingSheet(vm: MainViewModel) {
     BackHandler { vm.closeFullPlayer() }
 
+    val s = LocalStrings.current
     val playerState by vm.localPlayerState.collectAsState()
     val library by vm.localLibrary.collectAsState()
     val lyrics by vm.localLyrics.collectAsState()
@@ -183,16 +185,16 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = { vm.closeFullPlayer() }) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Свернуть", tint = TextPrimary, modifier = Modifier.size(30.dp))
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = s.collapseDesc, tint = TextPrimary, modifier = Modifier.size(30.dp))
             }
-            Text("Сейчас играет", color = TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(s.nowPlaying, color = TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             IconButton(onClick = {
                 Haptics.favourite(context, !isFav)
                 vm.toggleFavourite(track.id)
             }) {
                 Icon(
                     imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = "Избранное",
+                    contentDescription = s.favouritesDesc,
                     tint = if (isFav) DangerRed else TextSecondary
                 )
             }
@@ -224,7 +226,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                     isLoadingLyrics -> {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(color = AccentAmber, modifier = Modifier.size(28.dp))
-                            Text("Поиск текста...", color = TextSecondary, fontSize = 13.sp)
+                            Text(s.lyricsSearching, color = TextSecondary, fontSize = 13.sp)
                         }
                     }
                     lrcLines.isNotEmpty() -> {
@@ -255,7 +257,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                         }
                     }
                     lyrics?.instrumental == true -> {
-                        Text("Инструментальная композиция", color = TextSecondary, fontSize = 15.sp)
+                        Text(s.instrumentalTrack, color = TextSecondary, fontSize = 15.sp)
                     }
                     !lyrics?.plainLyrics.isNullOrBlank() -> {
                         Column(
@@ -275,7 +277,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                         }
                     }
                     else -> {
-                        Text("Текст песни не найден", color = TextSecondary, fontSize = 15.sp)
+                        Text(s.lyricsNotFound, color = TextSecondary, fontSize = 15.sp)
                     }
                 }
             }
@@ -297,7 +299,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = track.artist.ifBlank { "Неизвестный исполнитель" },
+                text = track.artist.ifBlank { s.unknownArtist },
                 color = TextSecondary,
                 fontSize = 14.sp,
                 maxLines = 1,
@@ -389,14 +391,14 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                 IconButton(onClick = { showLyrics = !showLyrics }) {
                     Icon(
                         Icons.Default.Lyrics,
-                        contentDescription = "Текст песни",
+                        contentDescription = s.lyricsDesc,
                         tint = if (showLyrics) AccentAmber else TextSecondary
                     )
                 }
                 IconButton(onClick = { showQueueSheet = true }) {
                     Icon(
                         Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = "Очередь",
+                        contentDescription = s.queueDesc,
                         tint = TextSecondary
                     )
                 }
@@ -416,14 +418,14 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Очередь (${playerState.upNextTracks.size} далее)",
+                    text = s.queueTitle(playerState.upNextTracks.size),
                     color = TextPrimary,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold
                 )
                 if (playerState.queueDisplayItems.isEmpty()) {
                     Text(
-                        text = "Очередь пуста — добавьте треки свайпом вправо в медиатеке.",
+                        text = s.queueEmpty,
                         color = TextSecondary,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(bottom = 24.dp)
@@ -555,7 +557,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            entry.track.artist.ifBlank { "Неизвестный исполнитель" },
+                                            entry.track.artist.ifBlank { s.unknownArtist },
                                             color = TextSecondary,
                                             fontSize = 12.sp,
                                             maxLines = 1,
@@ -565,7 +567,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                                     if (!isCurrent) {
                                         Icon(
                                             Icons.Default.DragHandle,
-                                            contentDescription = "Перетащить",
+                                            contentDescription = s.dragHandleDesc,
                                             tint = if (isDragging) AccentAmber else TextMuted,
                                             modifier = Modifier.size(18.dp)
                                         )

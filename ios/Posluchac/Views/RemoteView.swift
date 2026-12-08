@@ -16,12 +16,12 @@ struct RemoteView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         HStack {
-                            Text("Пульт ПК")
+                            Text(vm.s.remoteTitle)
                                 .font(.system(size: 24, weight: .bold))
                                 .foregroundColor(PosluchacColors.textPrimary)
                             Spacer()
                             if vm.isRemoteConnected {
-                                Label("Подключено", systemImage: "circle.fill")
+                                Label(vm.s.connectedLabel, systemImage: "circle.fill")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundColor(PosluchacColors.successGreen)
                             }
@@ -51,7 +51,7 @@ struct RemoteView: View {
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
-                Button("Готово") {
+                Button(vm.s.done) {
                     hideKeyboard()
                 }
             }
@@ -61,7 +61,7 @@ struct RemoteView: View {
     private var connectionCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Подключение по LAN")
+                Text(vm.s.lanConnectionTitle)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundColor(PosluchacColors.textPrimary)
                 Spacer()
@@ -75,7 +75,7 @@ struct RemoteView: View {
                             .tint(PosluchacColors.accentAmber)
                             .scaleEffect(0.8)
                     } else {
-                        Label("Найти ПК", systemImage: "antenna.radiowaves.left.and.right")
+                        Label(vm.s.findPcBtn, systemImage: "antenna.radiowaves.left.and.right")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(PosluchacColors.accentAmber)
                     }
@@ -111,14 +111,14 @@ struct RemoteView: View {
             }
 
             HStack(spacing: 8) {
-                TextField("IP-адрес (напр. 192.168.1.10)", text: $vm.remoteHost)
+                TextField(vm.s.ipPlaceholder, text: $vm.remoteHost)
                     .keyboardType(.decimalPad)
                     .padding(10)
                     .background(PosluchacColors.bgTertiary)
                     .cornerRadius(8)
                     .foregroundColor(PosluchacColors.textPrimary)
 
-                TextField("Порт", text: $portText)
+                TextField(vm.s.portPlaceholder, text: $portText)
                     .keyboardType(.numberPad)
                     .frame(width: 72)
                     .padding(10)
@@ -127,7 +127,7 @@ struct RemoteView: View {
                     .foregroundColor(PosluchacColors.textPrimary)
             }
 
-            SecureField("PIN-код с ПК", text: $vm.remotePin)
+            SecureField(vm.s.pinPlaceholder, text: $vm.remotePin)
                 .keyboardType(.numberPad)
                 .padding(10)
                 .background(PosluchacColors.bgTertiary)
@@ -150,7 +150,7 @@ struct RemoteView: View {
                     vm.connectRemote(host: vm.remoteHost, port: parsedPort, pin: vm.remotePin)
                 }
             } label: {
-                Text(vm.isRemoteConnected ? "Отключиться" : "Подключиться")
+                Text(vm.isRemoteConnected ? vm.s.disconnectBtn : vm.s.connectBtn)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(vm.isRemoteConnected ? PosluchacColors.textPrimary : PosluchacColors.accentText)
                     .frame(maxWidth: .infinity)
@@ -167,7 +167,7 @@ struct RemoteView: View {
     private func remotePlayerCard(status: RemoteStatus) -> some View {
         VStack(spacing: 16) {
             VStack(spacing: 4) {
-                Text(status.track?.title ?? "Ничего не играет")
+                Text(status.track?.title ?? vm.s.nothingPlaying)
                     .font(.system(size: 18, weight: .bold))
                     .foregroundColor(PosluchacColors.textPrimary)
                     .lineLimit(1)

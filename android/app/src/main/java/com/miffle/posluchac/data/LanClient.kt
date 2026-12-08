@@ -104,7 +104,7 @@ object LanClient {
                 .url("ws://$host:$port/api/remote/ws?pin=$encodedPin")
                 .build()
         }.getOrElse { err ->
-            onClosed(err.message ?: "Некорректный адрес ПК")
+            onClosed(err.message ?: "INVALID_HOST")
             return null
         }
 
@@ -115,7 +115,7 @@ object LanClient {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                val msg = if (response?.code == 401) "Неверный PIN-код" else t.message
+                val msg = if (response?.code == 401) "INVALID_PIN" else t.message
                 onClosed(msg)
             }
 

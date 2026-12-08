@@ -27,6 +27,9 @@ import com.miffle.posluchac.data.SourceItem
 import com.miffle.posluchac.player.LocalPlayerController
 import com.miffle.posluchac.player.LocalPlayerState
 import com.miffle.posluchac.player.RemoteSessionBridge
+import com.miffle.posluchac.ui.AppLanguage
+import com.miffle.posluchac.ui.AppStrings
+import com.miffle.posluchac.ui.stringsFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -138,6 +141,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _betaUpdatesEnabled = MutableStateFlow(prefs.getBoolean("beta_updates_enabled", false))
     val betaUpdatesEnabled: StateFlow<Boolean> = _betaUpdatesEnabled.asStateFlow()
 
+    private val _language = MutableStateFlow(
+        AppLanguage.fromCode(prefs.getString("app_language", AppLanguage.RU.code))
+    )
+    val language: StateFlow<AppLanguage> = _language.asStateFlow()
+
+    private val strings: AppStrings
+        get() = stringsFor(_language.value)
+
+    fun setLanguage(lang: AppLanguage) {
+        _language.value = lang
+        prefs.edit().putString("app_language", lang.code).apply()
+        RemoteSessionBridge.strings = stringsFor(lang)
+    }
+
     fun setBetaUpdatesEnabled(enabled: Boolean) {
         _betaUpdatesEnabled.value = enabled
         prefs.edit().putBoolean("beta_updates_enabled", enabled).apply()
@@ -150,6 +167,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updateStatusMessage: StateFlow<String?> = _updateStatusMessage.asStateFlow()
 
     init {
+        RemoteSessionBridge.strings = stringsFor(_language.value)
         localPlayer.connect()
         viewModelScope.launch(Dispatchers.IO) {
             val cached = libraryRepo.loadCachedFast()
@@ -177,7 +195,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             for (track in downloadChannel) {
                 val trackKey = "pc_${track.id}"
                 val label = track.title.ifBlank { track.fileName }
-                _syncMessage.value = "Скачивание: $label..."
+                _syncMessage.value = strings.syncDownloadingTrack(label)
                 val res = LanClient.downloadTrackFromPc(
                     getApplication(),
                     _host.value,
@@ -188,9 +206,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 res.onSuccess { local ->
                     _localLibrary.value = libraryRepo.saveSyncedTrack(local)
-                    _syncMessage.value = "Скачано: $label"
+                    _syncMessage.value = strings.syncDownloadedTrack(label)
                 }.onFailure { err ->
-                    _syncMessage.value = "Ошибка ($label): ${err.message}"
+                    _syncMessage.value = strings.syncErrorTrack(label, err.message ?: "")
                 }
                 _queuedTrackIds.value = _queuedTrackIds.value - trackKey
             }
@@ -309,23 +327,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (trackKey in _queuedTrackIds.value) return
         _queuedTrackIds.value = _queuedTrackIds.value + trackKey
         downloadChannel.trySend(track)
-        _syncMessage.value = "В очереди загрузки: ${_queuedTrackIds.value.size} трек(ов)"
+        _syncMessage.value = strings.syncQueueCount(_queuedTrackIds.value.size)
     }
 
     fun syncPlaylistFromPc(playlist: PlaylistSummary) {
         viewModelScope.launch(Dispatchers.IO) {
-            _syncMessage.value = "Загрузка списка «${playlist.name}»..."
+            _syncMessage.value = strings.syncLoadingPlaylist(playlist.name)
             _syncProgress.value = 0f
 
             val tracksResult = LanClient.fetchPlaylistTracks(_host.value, _port.value, _pin.value, playlist.id)
             val pcTracks = tracksResult.getOrElse {
-                _syncMessage.value = "Ошибка: ${it.message}"
+                _syncMessage.value = strings.syncErrorGeneric(it.message ?: "")
                 _syncProgress.value = null
                 return@launch
             }
 
             if (pcTracks.isEmpty()) {
-                _syncMessage.value = "Плейлист «${playlist.name}» пуст"
+                _syncMessage.value = strings.syncEmptyPlaylist(playlist.name)
                 _syncProgress.value = null
                 return@launch
             }
@@ -333,7 +351,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val customUri = _customFolderUri.value
             val downloaded = mutableListOf<LocalTrack>()
             pcTracks.forEachIndexed { idx, track ->
-                _syncMessage.value = "Скачивание ${idx + 1}/${pcTracks.size}: ${track.title.ifBlank { track.fileName }}"
+                _syncMessage.value = strings.syncDownloadingItem(
+                    idx + 1,
+                    pcTracks.size,
+                    track.title.ifBlank { track.fileName }
+                )
                 val res = LanClient.downloadTrackFromPc(
                     getApplication(),
                     _host.value,
@@ -347,7 +369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             _localLibrary.value = libraryRepo.saveSyncedPlaylist(playlist.name, downloaded)
-            _syncMessage.value = "Готово: «${playlist.name}» (${downloaded.size} треков)"
+            _syncMessage.value = strings.syncPlaylistDone(playlist.name, downloaded.size)
             _syncProgress.value = null
         }
     }
@@ -378,14 +400,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun handleShareDeepLink(rawUrl: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            _updateStatusMessage.value = "Загрузка трека по ссылке..."
+            _updateStatusMessage.value = strings.shareLinkLoading
             val res = GoCoreBridge.downloadSharedTrack(rawUrl)
             val err = res.optString("error", "")
             if (err.isNotBlank()) {
-                _updateStatusMessage.value = "Ошибка ссылки: $err"
+                _updateStatusMessage.value = strings.shareLinkError(err)
             } else {
-                val title = res.optString("title", "").ifBlank { res.optString("filePath", "Трек") }
-                _updateStatusMessage.value = "Скачивание начато: $title"
+                val title = res.optString("title", "").ifBlank { res.optString("filePath", "Track") }
+                _updateStatusMessage.value = strings.shareLinkStarted(title)
                 _downloads.value = GoCoreBridge.getProgress()
             }
         }
@@ -605,11 +627,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (info.hasUpdate) {
                     _updateInfo.value = info
                 } else if (manual) {
-                    _updateStatusMessage.value = "У вас последняя версия (v${info.currentVersion})"
+                    _updateStatusMessage.value = strings.latestVersionMsg(info.currentVersion)
                 }
             }.onFailure { err ->
                 if (manual) {
-                    _updateStatusMessage.value = "Ошибка проверки: ${err.message}"
+                    _updateStatusMessage.value = strings.checkUpdateError(err.message ?: "")
                 }
             }
             _isCheckingUpdate.value = false
@@ -621,7 +643,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (info.downloadUrl.isBlank() || _updateDownloadProgress.value != null) return
         viewModelScope.launch {
             _updateDownloadProgress.value = 0f
-            _updateStatusMessage.value = "Скачивание ${info.assetName}..."
+            _updateStatusMessage.value = strings.downloadingAsset(info.assetName)
             val res = AppUpdater.downloadApk(
                 getApplication(),
                 info.downloadUrl,
@@ -634,12 +656,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             res.onSuccess { apkFile ->
                 val launched = AppUpdater.installApk(getApplication(), apkFile)
                 if (!launched) {
-                    _updateStatusMessage.value = "Разрешите установку из этого источника и нажмите снова"
+                    _updateStatusMessage.value = strings.allowUnknownSources
                 } else {
                     _updateInfo.value = null
                 }
             }.onFailure { err ->
-                _updateStatusMessage.value = "Ошибка скачивания: ${err.message}"
+                _updateStatusMessage.value = strings.downloadUpdateError(err.message ?: "")
             }
         }
     }

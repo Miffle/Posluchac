@@ -27,7 +27,7 @@ struct FullPlayerView: View {
 
                     Spacer()
 
-                    Text("Сейчас играет")
+                    Text(vm.s.nowPlaying)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(PosluchacColors.textSecondary)
 
@@ -57,7 +57,7 @@ struct FullPlayerView: View {
                 // Track Info + Favourite
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(player.currentTrack?.title ?? "Не выбрано")
+                        Text(player.currentTrack?.title ?? vm.s.notSelected)
                             .font(.system(size: 21, weight: .bold))
                             .foregroundColor(PosluchacColors.textPrimary)
                             .lineLimit(1)
@@ -65,7 +65,7 @@ struct FullPlayerView: View {
                         let artist = player.currentTrack?.artist ?? ""
                         let album = player.currentTrack?.album ?? ""
                         let subtitle = [artist, album].filter { !$0.isEmpty }.joined(separator: " • ")
-                        Text(subtitle.isEmpty ? "Неизвестный исполнитель" : subtitle)
+                        Text(subtitle.isEmpty ? vm.s.unknownArtist : subtitle)
                             .font(.system(size: 14))
                             .foregroundColor(PosluchacColors.textSecondary)
                             .lineLimit(1)
@@ -171,7 +171,7 @@ struct FullPlayerView: View {
             }
         }
         .sheet(isPresented: $showQueueSheet) {
-            QueueSheetView(player: player)
+            QueueSheetView(player: player, s: vm.s)
         }
     }
 
@@ -191,6 +191,7 @@ struct FullPlayerView: View {
 
 struct QueueSheetView: View {
     @ObservedObject var player: AudioPlayerService
+    let s: AppStrings
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -199,7 +200,7 @@ struct QueueSheetView: View {
                 PosluchacColors.bgPrimary.ignoresSafeArea()
 
                 if player.queueDisplayItems.isEmpty {
-                    Text("Очередь пуста")
+                    Text(s.queueEmpty)
                         .foregroundColor(PosluchacColors.textSecondary)
                 } else {
                     List {
@@ -221,7 +222,7 @@ struct QueueSheetView: View {
                                                     : (item.state == .played ? PosluchacColors.textMuted : PosluchacColors.textPrimary)
                                             )
                                             .lineLimit(1)
-                                        Text(item.track.artist.isEmpty ? "Неизвестный исполнитель" : item.track.artist)
+                                        Text(item.track.artist.isEmpty ? s.unknownArtist : item.track.artist)
                                             .font(.system(size: 12))
                                             .foregroundColor(
                                                 item.state == .played ? PosluchacColors.textMuted : PosluchacColors.textSecondary
@@ -254,11 +255,11 @@ struct QueueSheetView: View {
                     .environment(\.editMode, .constant(.active))
                 }
             }
-            .navigationTitle("Очередь (\(player.queueDisplayItems.count))")
+            .navigationTitle(s.queueTitleCount(player.queueDisplayItems.count))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
+                    Button(s.done) { dismiss() }
                 }
             }
         }

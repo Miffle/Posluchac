@@ -1,13 +1,21 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 enum LibraryFilter: String, CaseIterable, Identifiable {
-    case all = "Все треки"
-    case artists = "Исполнители"
-    case favourites = "Избранное"
-    case playlists = "Плейлисты"
+    case all
+    case artists
+    case favourites
+    case playlists
 
     var id: String { rawValue }
+
+    func title(_ s: AppStrings) -> String {
+        switch self {
+        case .all: return s.filterAll
+        case .artists: return s.filterArtists
+        case .favourites: return s.filterFavourites
+        case .playlists: return s.filterPlaylists
+        }
+    }
 }
 
 struct LibraryView: View {
@@ -19,7 +27,6 @@ struct LibraryView: View {
     @State private var selectedArtist: String? = nil
     @State private var selectedPlaylist: LocalPlaylist? = nil
 
-    @State private var showFolderPicker = false
     @State private var showCreatePlaylist = false
     @State private var newPlaylistName = ""
 
@@ -59,7 +66,7 @@ struct LibraryView: View {
 
                     if vm.isIndexingLibrary && vm.library.tracks.isEmpty {
                         Spacer()
-                        ProgressView("Индексация медиатеки...")
+                        ProgressView(vm.s.indexingLibrary)
                             .tint(PosluchacColors.accentAmber)
                             .foregroundColor(PosluchacColors.textSecondary)
                         Spacer()
@@ -71,26 +78,17 @@ struct LibraryView: View {
             .navigationBarHidden(true)
         }
         .navigationViewStyle(.stack)
-        .fileImporter(
-            isPresented: $showFolderPicker,
-            allowedContentTypes: [.folder],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                Task { await vm.setCustomMusicFolder(url: url) }
-            }
-        }
-        .alert("Новый плейлист", isPresented: $showCreatePlaylist) {
-            TextField("Название плейлиста", text: $newPlaylistName)
-            Button("Создать") {
+        .alert(vm.s.newPlaylistTitle, isPresented: $showCreatePlaylist) {
+            TextField(vm.s.playlistNamePlaceholder, text: $newPlaylistName)
+            Button(vm.s.createBtn) {
                 let name = newPlaylistName
                 newPlaylistName = ""
                 Task { await vm.createPlaylist(name: name) }
             }
-            Button("Отмена", role: .cancel) { newPlaylistName = "" }
+            Button(vm.s.cancel, role: .cancel) { newPlaylistName = "" }
         }
         .sheet(item: $trackToEdit) { track in
-            EditMetadataSheet(track: track) { title, artist, album in
+            EditMetadataSheet(track: track, s: vm.s) { title, artist, album in
                 Task {
                     await vm.updateTrackMetadata(trackId: track.id, title: title, artist: artist, album: album)
                 }
@@ -100,6 +98,7 @@ struct LibraryView: View {
             AddToPlaylistSheet(
                 track: track,
                 playlists: vm.library.playlists,
+                s: vm.s,
                 onSelect: { playlistName in
                     Task { await vm.addTrackToPlaylist(playlistName: playlistName, trackId: track.id) }
                 },
@@ -112,33 +111,33 @@ struct LibraryView: View {
             )
         }
         .confirmationDialog(
-            "Удалить «\(trackToDelete?.title ?? "")»?",
+            vm.s.deleteTrackTitle(trackToDelete?.title ?? ""),
             isPresented: Binding(
                 get: { trackToDelete != nil },
                 set: { if !$0 { trackToDelete = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Убрать только из списка", role: .destructive) {
+            Button(vm.s.removeFromListOnly, role: .destructive) {
                 if let t = trackToDelete {
                     Task { await vm.deleteTrack(track: t, deleteFile: false) }
                 }
                 trackToDelete = nil
             }
-            Button("Удалить файл с устройства", role: .destructive) {
+            Button(vm.s.deleteFileFromDevice, role: .destructive) {
                 if let t = trackToDelete {
                     Task { await vm.deleteTrack(track: t, deleteFile: true) }
                 }
                 trackToDelete = nil
             }
-            Button("Отмена", role: .cancel) { trackToDelete = nil }
+            Button(vm.s.cancel, role: .cancel) { trackToDelete = nil }
         }
     }
 
     private var headerBar: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Медиатека")
+                Text(vm.s.libraryTitle)
                     .font(.system(size: 24, weight: .bold))
                     .foregroundColor(PosluchacColors.textPrimary)
 
@@ -146,7 +145,7 @@ struct LibraryView: View {
                     Image(systemName: "folder.fill")
                         .font(.system(size: 11))
                         .foregroundColor(PosluchacColors.accentAmber)
-                    Text(vm.customFolderName ?? "Папка приложения")
+                    Text(vm.customFolderName ?? vm.s.defaultFolderName)
                         .font(.system(size: 12))
                         .foregroundColor(PosluchacColors.textSecondary)
                         .lineLimit(1)
@@ -154,52 +153,6 @@ struct LibraryView: View {
             }
 
             Spacer()
-
-            Menu {
-                Button {
-                    showFolderPicker = true
-                } label: {
-                    Label("Выбрать папку с музыкой", systemImage: "folder.badge.plus")
-                }
-
-                if vm.customFolderName != nil {
-                    Button(role: .destructive) {
-                        Task { await vm.setCustomMusicFolder(url: nil) }
-                    } label: {
-                        Label("Сбросить на папку приложения", systemImage: "arrow.uturn.backward")
-                    }
-                }
-
-                Button {
-                    Task { await vm.refreshLibrary() }
-                } label: {
-                    Label("Пересканировать", systemImage: "arrow.clockwise")
-                }
-
-                Divider()
-
-                Button {
-                    Task { await vm.checkForUpdates() }
-                } label: {
-                    Label("Проверить обновления", systemImage: "arrow.down.circle")
-                }
-
-                Button {
-                    vm.setBetaUpdatesEnabled(!vm.betaUpdatesEnabled)
-                } label: {
-                    Label(
-                        vm.betaUpdatesEnabled ? "Бета-обновления: Вкл" : "Бета-обновления: Выкл",
-                        systemImage: vm.betaUpdatesEnabled ? "checkmark.circle.fill" : "circle"
-                    )
-                }
-            } label: {
-                Image(systemName: "folder.badge.gearshape")
-                    .font(.system(size: 18))
-                    .foregroundColor(PosluchacColors.accentAmber)
-                    .padding(8)
-                    .background(PosluchacColors.surfaceCard)
-                    .clipShape(Circle())
-            }
 
             if vm.isIndexingLibrary {
                 ProgressView()
@@ -228,7 +181,7 @@ struct LibraryView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(PosluchacColors.textMuted)
-            TextField("Поиск треков, исполнителей...", text: $searchText)
+            TextField(vm.s.searchLibraryPlaceholder, text: $searchText)
                 .foregroundColor(PosluchacColors.textPrimary)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
@@ -264,7 +217,7 @@ struct LibraryView: View {
                         if item != .artists { selectedArtist = nil }
                         if item != .playlists { selectedPlaylist = nil }
                     } label: {
-                        Text(item.rawValue)
+                        Text(item.title(vm.s))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(isSelected ? PosluchacColors.accentText : PosluchacColors.textSecondary)
                             .padding(.horizontal, 14)
@@ -304,10 +257,10 @@ struct LibraryView: View {
             if tracks.isEmpty {
                 emptyStateView(
                     icon: filter == .favourites ? "heart.slash" : "music.note.list",
-                    title: filter == .favourites ? "Нет избранных треков" : "Медиатека пуста",
+                    title: filter == .favourites ? vm.s.noFavouritesTitle : vm.s.emptyLibraryTitle,
                     subtitle: filter == .favourites
-                        ? "Свайпните трек влево, чтобы добавить в избранное"
-                        : "Выберите папку с музыкой или скачайте треки во вкладке Поиск"
+                        ? vm.s.noFavouritesSubtitle
+                        : vm.s.emptyLibrarySubtitle
                 )
             } else {
                 List {
@@ -316,6 +269,7 @@ struct LibraryView: View {
                             track: track,
                             isCurrent: player.currentTrack?.id == track.id,
                             isPlaying: player.currentTrack?.id == track.id && player.isPlaying,
+                            s: vm.s,
                             onTap: {
                                 if player.currentTrack?.id == track.id {
                                     vm.isFullPlayerPresented = true
@@ -326,7 +280,7 @@ struct LibraryView: View {
                             onSwipeQueue: {
                                 let added = player.addToQueue(track)
                                 Haptics.queue(added: added)
-                                vm.statusBanner = added ? "Добавлено в очередь" : "Трек уже в очереди"
+                                vm.statusBanner = added ? vm.s.addedToQueue : vm.s.alreadyInQueue
                             },
                             onSwipeFavourite: {
                                 Haptics.favourite(added: !track.isFavourite)
@@ -335,7 +289,7 @@ struct LibraryView: View {
                             onAddToQueue: {
                                 let added = player.addToQueue(track)
                                 Haptics.queue(added: added)
-                                vm.statusBanner = added ? "Добавлено в очередь" : "Трек уже в очереди"
+                                vm.statusBanner = added ? vm.s.addedToQueue : vm.s.alreadyInQueue
                             },
                             onAddToPlaylist: { trackForPlaylist = track },
                             onEditMetadata: { trackToEdit = track },
@@ -357,13 +311,13 @@ struct LibraryView: View {
 
     private var artistsListView: some View {
         let grouped = Dictionary(grouping: filteredTracks) {
-            $0.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Неизвестный исполнитель" : $0.artist
+            $0.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? vm.s.unknownArtist : $0.artist
         }
         let sortedArtists = grouped.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
 
         return Group {
             if sortedArtists.isEmpty {
-                emptyStateView(icon: "person.2", title: "Нет исполнителей", subtitle: "Добавьте музыку в медиатеку")
+                emptyStateView(icon: "person.2", title: vm.s.noArtistsTitle, subtitle: vm.s.noArtistsSubtitle)
             } else {
                 List {
                     ForEach(sortedArtists, id: \.self) { artist in
@@ -378,7 +332,7 @@ struct LibraryView: View {
                                     Text(artist)
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundColor(PosluchacColors.textPrimary)
-                                    Text("\(tracks.count) треков")
+                                    Text(vm.s.tracksCount(tracks.count))
                                         .font(.system(size: 12))
                                         .foregroundColor(PosluchacColors.textSecondary)
                                 }
@@ -399,11 +353,11 @@ struct LibraryView: View {
 
     private func artistDetailView(artist: String) -> some View {
         let artistTracks = filteredTracks.filter {
-            let a = $0.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Неизвестный исполнитель" : $0.artist
+            let a = $0.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? vm.s.unknownArtist : $0.artist
             return a == artist
         }
         let albums = Dictionary(grouping: artistTracks) {
-            $0.album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Без альбома" : $0.album
+            $0.album.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? vm.s.noAlbum : $0.album
         }
         let sortedAlbums = albums.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
 
@@ -414,7 +368,7 @@ struct LibraryView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
-                        Text("Исполнители")
+                        Text(vm.s.filterArtists)
                     }
                     .foregroundColor(PosluchacColors.accentAmber)
                 }
@@ -424,7 +378,7 @@ struct LibraryView: View {
                     .foregroundColor(PosluchacColors.textPrimary)
                     .lineLimit(1)
                 Spacer()
-                Button("Играть всё") {
+                Button(vm.s.playAll) {
                     player.playQueue(artistTracks, startIndex: 0)
                 }
                 .font(.system(size: 13, weight: .semibold))
@@ -442,6 +396,7 @@ struct LibraryView: View {
                                 track: track,
                                 isCurrent: player.currentTrack?.id == track.id,
                                 isPlaying: player.currentTrack?.id == track.id && player.isPlaying,
+                                s: vm.s,
                                 onTap: { player.playQueue(albumTracks, startIndex: idx) },
                                 onSwipeQueue: {
                                     let added = player.addToQueue(track)
@@ -476,7 +431,7 @@ struct LibraryView: View {
                 Button {
                     showCreatePlaylist = true
                 } label: {
-                    Label("Создать плейлист", systemImage: "plus.circle.fill")
+                    Label(vm.s.createPlaylist, systemImage: "plus.circle.fill")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(PosluchacColors.accentAmber)
                 }
@@ -485,7 +440,7 @@ struct LibraryView: View {
             }
 
             if vm.library.playlists.isEmpty {
-                emptyStateView(icon: "text.badge.plus", title: "Нет плейлистов", subtitle: "Создайте первый плейлист")
+                emptyStateView(icon: "text.badge.plus", title: vm.s.noPlaylistsTitle, subtitle: vm.s.noPlaylistsSubtitle)
             } else {
                 List {
                     ForEach(vm.library.playlists) { pl in
@@ -502,7 +457,7 @@ struct LibraryView: View {
                                     Text(pl.name)
                                         .font(.system(size: 15, weight: .semibold))
                                         .foregroundColor(PosluchacColors.textPrimary)
-                                    Text("\(pl.trackIds.count) треков")
+                                    Text(vm.s.tracksCount(pl.trackIds.count))
                                         .font(.system(size: 12))
                                         .foregroundColor(PosluchacColors.textSecondary)
                                 }
@@ -530,7 +485,7 @@ struct LibraryView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left")
-                        Text("Плейлисты")
+                        Text(vm.s.filterPlaylists)
                     }
                     .foregroundColor(PosluchacColors.accentAmber)
                 }
@@ -540,7 +495,7 @@ struct LibraryView: View {
                     .foregroundColor(PosluchacColors.textPrimary)
                 Spacer()
                 if !plTracks.isEmpty {
-                    Button("Играть") {
+                    Button(vm.s.play) {
                         player.playQueue(plTracks, startIndex: 0)
                     }
                     .foregroundColor(PosluchacColors.accentAmber)
@@ -601,6 +556,7 @@ struct SwipeableTrackRow: View {
     let track: LocalTrack
     let isCurrent: Bool
     let isPlaying: Bool
+    let s: AppStrings
     let onTap: () -> Void
     let onSwipeQueue: () -> Void
     let onSwipeFavourite: () -> Void
@@ -617,7 +573,7 @@ struct SwipeableTrackRow: View {
         ZStack {
             HStack {
                 if offsetX > 8 {
-                    Label("В очередь", systemImage: "text.append")
+                    Label(s.swipeQueue, systemImage: "text.append")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(PosluchacColors.accentAmber)
                         .padding(.leading, 12)
@@ -625,7 +581,7 @@ struct SwipeableTrackRow: View {
                 Spacer()
                 if offsetX < -8 {
                     Label(
-                        track.isFavourite ? "Убрать" : "Избранное",
+                        track.isFavourite ? s.swipeRemoveFav : s.swipeFav,
                         systemImage: track.isFavourite ? "heart.slash.fill" : "heart.fill"
                     )
                     .font(.system(size: 13, weight: .semibold))
@@ -680,7 +636,7 @@ struct SwipeableTrackRow: View {
                         let sub = [track.artist, track.album]
                             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                             .joined(separator: " • ")
-                        Text(sub.isEmpty ? "Неизвестный исполнитель" : sub)
+                        Text(sub.isEmpty ? s.unknownArtist : sub)
                             .font(.system(size: 12))
                             .foregroundColor(PosluchacColors.textSecondary)
                             .lineLimit(1)
@@ -704,20 +660,20 @@ struct SwipeableTrackRow: View {
 
             Menu {
                 Button(action: onAddToQueue) {
-                    Label("Добавить в очередь", systemImage: "text.append")
+                    Label(s.addToQueueMenu, systemImage: "text.append")
                 }
                 Button(action: onSwipeFavourite) {
-                    Label(track.isFavourite ? "Убрать из избранного" : "В избранное", systemImage: "heart")
+                    Label(track.isFavourite ? s.removeFromFavMenu : s.addToFavMenu, systemImage: "heart")
                 }
                 Button(action: onAddToPlaylist) {
-                    Label("Добавить в плейлист", systemImage: "music.note.list")
+                    Label(s.addToPlaylistMenu, systemImage: "music.note.list")
                 }
                 Button(action: onEditMetadata) {
-                    Label("Редактировать теги", systemImage: "pencil")
+                    Label(s.editTagsMenu, systemImage: "pencil")
                 }
                 Divider()
                 Button(role: .destructive, action: onDelete) {
-                    Label("Удалить", systemImage: "trash")
+                    Label(s.delete, systemImage: "trash")
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -738,6 +694,7 @@ struct SwipeableTrackRow: View {
 
 private struct EditMetadataSheet: View {
     let track: LocalTrack
+    let s: AppStrings
     let onSave: (String, String, String) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -745,8 +702,9 @@ private struct EditMetadataSheet: View {
     @State private var artist: String
     @State private var album: String
 
-    init(track: LocalTrack, onSave: @escaping (String, String, String) -> Void) {
+    init(track: LocalTrack, s: AppStrings, onSave: @escaping (String, String, String) -> Void) {
         self.track = track
+        self.s = s
         self.onSave = onSave
         _title = State(initialValue: track.title)
         _artist = State(initialValue: track.artist)
@@ -756,20 +714,20 @@ private struct EditMetadataSheet: View {
     var body: some View {
         NavigationView {
             Form {
-                Section("Метаданные") {
-                    TextField("Название", text: $title)
-                    TextField("Исполнитель", text: $artist)
-                    TextField("Альбом", text: $album)
+                Section(s.metadataSection) {
+                    TextField(s.trackTitlePlaceholder, text: $title)
+                    TextField(s.trackArtistPlaceholder, text: $artist)
+                    TextField(s.trackAlbumPlaceholder, text: $album)
                 }
             }
-            .navigationTitle("Редактировать трек")
+            .navigationTitle(s.editTrackTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button(s.cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") {
+                    Button(s.save) {
                         onSave(title, artist, album)
                         dismiss()
                     }
@@ -782,6 +740,7 @@ private struct EditMetadataSheet: View {
 private struct AddToPlaylistSheet: View {
     let track: LocalTrack
     let playlists: [LocalPlaylist]
+    let s: AppStrings
     let onSelect: (String) -> Void
     let onCreateNew: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -791,10 +750,10 @@ private struct AddToPlaylistSheet: View {
     var body: some View {
         NavigationView {
             List {
-                Section("Создать новый") {
+                Section(s.createNewSection) {
                     HStack {
-                        TextField("Название плейлиста", text: $newName)
-                        Button("Создать") {
+                        TextField(s.playlistNamePlaceholder, text: $newName)
+                        Button(s.createBtn) {
                             let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
                             guard !trimmed.isEmpty else { return }
                             onCreateNew(trimmed)
@@ -805,7 +764,7 @@ private struct AddToPlaylistSheet: View {
                 }
 
                 if !playlists.isEmpty {
-                    Section("Плейлисты") {
+                    Section(s.playlistsSection) {
                         ForEach(playlists) { pl in
                             Button(pl.name) {
                                 onSelect(pl.name)
@@ -815,11 +774,11 @@ private struct AddToPlaylistSheet: View {
                     }
                 }
             }
-            .navigationTitle("В плейлист")
+            .navigationTitle(s.addToPlaylistTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { dismiss() }
+                    Button(s.close) { dismiss() }
                 }
             }
         }

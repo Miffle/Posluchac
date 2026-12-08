@@ -1,8 +1,6 @@
 package com.miffle.posluchac.ui.screens
 
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,7 +18,6 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -49,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.miffle.posluchac.ui.LocalStrings
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
 import com.miffle.posluchac.ui.theme.AccentText
@@ -59,6 +57,7 @@ import com.miffle.posluchac.ui.theme.TextSecondary
 
 @Composable
 fun PcSyncScreen(vm: MainViewModel) {
+    val s = LocalStrings.current
     val isConnected by vm.isConnected.collectAsState()
     val playlists by vm.pcPlaylists.collectAsState()
     val pcLibrary by vm.pcLibrary.collectAsState()
@@ -67,14 +66,6 @@ fun PcSyncScreen(vm: MainViewModel) {
     val syncProgress by vm.syncProgress.collectAsState()
     val queuedIds by vm.queuedTrackIds.collectAsState()
     val customFolderUri by vm.customFolderUri.collectAsState()
-
-    val folderPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            vm.setCustomMusicFolder(uri)
-        }
-    }
 
     var subTab by rememberSaveable { mutableIntStateOf(0) } // 0: Playlists, 1: All PC tracks
     var query by rememberSaveable { mutableStateOf("") }
@@ -106,25 +97,20 @@ fun PcSyncScreen(vm: MainViewModel) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Синк с ПК", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(s.syncTitle, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 val folderLabel = customFolderUri?.let {
                     Uri.decode(it).substringAfterLast(':').ifBlank { it }
-                } ?: "Внутренняя память (выберите папку)"
-                Text("Папка: $folderLabel", color = TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } ?: s.internalStorageHint
+                Text(s.syncFolderPrefix(folderLabel), color = TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row {
-                IconButton(onClick = { folderPickerLauncher.launch(null) }) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = "Выбрать папку", tint = AccentAmber)
-                }
-                IconButton(
-                    onClick = {
-                        vm.loadPcPlaylists()
-                        vm.loadPcLibrary()
-                    },
-                    enabled = isConnected
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = AccentAmber)
-                }
+            IconButton(
+                onClick = {
+                    vm.loadPcPlaylists()
+                    vm.loadPcLibrary()
+                },
+                enabled = isConnected
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = s.refresh, tint = AccentAmber)
             }
         }
 
@@ -134,7 +120,7 @@ fun PcSyncScreen(vm: MainViewModel) {
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
-                    text = "Сначала подключитесь к ПК на вкладке «Пульт ПК», чтобы скачивать плейлисты и отдельные треки напрямую по Wi-Fi без торрентов.",
+                    text = s.syncConnectHint,
                     color = TextSecondary,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(16.dp)
@@ -162,7 +148,7 @@ fun PcSyncScreen(vm: MainViewModel) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Плейлисты (${playlists.size})", "Все треки (${pcLibrary.size})").forEachIndexed { idx, label ->
+            listOf(s.playlistsTab(playlists.size), s.allTracksTab(pcLibrary.size)).forEachIndexed { idx, label ->
                 FilterChip(
                     selected = subTab == idx,
                     onClick = { subTab = idx },
@@ -194,7 +180,7 @@ fun PcSyncScreen(vm: MainViewModel) {
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(pl.name, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                Text("${pl.trackCount} треков", color = TextSecondary, fontSize = 12.sp)
+                                Text(s.tracksCount(pl.trackCount), color = TextSecondary, fontSize = 12.sp)
                             }
                             Button(
                                 onClick = { vm.syncPlaylistFromPc(pl) },
@@ -206,7 +192,7 @@ fun PcSyncScreen(vm: MainViewModel) {
                             ) {
                                 Icon(Icons.Default.CloudDownload, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Скачать")
+                                Text(s.download)
                             }
                         }
                     }
@@ -216,7 +202,7 @@ fun PcSyncScreen(vm: MainViewModel) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Поиск по библиотеке ПК...", fontSize = 13.sp) },
+                placeholder = { Text(s.searchPcPlaceholder, fontSize = 13.sp) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
@@ -246,7 +232,7 @@ fun PcSyncScreen(vm: MainViewModel) {
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    track.artist.ifBlank { "Неизвестный исполнитель" },
+                                    track.artist.ifBlank { s.unknownArtist },
                                     color = TextSecondary,
                                     fontSize = 12.sp,
                                     maxLines = 1,
@@ -256,7 +242,7 @@ fun PcSyncScreen(vm: MainViewModel) {
                             if (alreadyDownloaded) {
                                 Icon(
                                     Icons.Default.CheckCircle,
-                                    contentDescription = "Скачано",
+                                    contentDescription = s.downloadedLabel,
                                     tint = SuccessGreen,
                                     modifier = Modifier.padding(8.dp)
                                 )
@@ -270,7 +256,7 @@ fun PcSyncScreen(vm: MainViewModel) {
                                 IconButton(
                                     onClick = { vm.syncTrackFromPc(track) }
                                 ) {
-                                    Icon(Icons.Default.Download, contentDescription = "Скачать", tint = AccentAmber)
+                                    Icon(Icons.Default.Download, contentDescription = s.download, tint = AccentAmber)
                                 }
                             }
                         }

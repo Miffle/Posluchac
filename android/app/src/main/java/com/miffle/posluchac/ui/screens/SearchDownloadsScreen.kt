@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.miffle.posluchac.ui.LocalStrings
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
 import com.miffle.posluchac.ui.theme.AccentText
@@ -58,6 +59,7 @@ import com.miffle.posluchac.ui.theme.TextSecondary
 
 @Composable
 fun SearchDownloadsScreen(vm: MainViewModel) {
+    val s = LocalStrings.current
     val results by vm.searchResults.collectAsState()
     val isSearching by vm.isSearching.collectAsState()
     val isInspecting by vm.isInspectingTorrent.collectAsState()
@@ -80,7 +82,7 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Поиск и торренты", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(s.searchTitle, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             IconButton(onClick = { showSourcesDialog = true }, enabled = vm.goCoreAvailable) {
                 Icon(Icons.Default.Source, contentDescription = "Sources", tint = AccentAmber)
             }
@@ -92,7 +94,7 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
-                    text = "Торрент-движок (posluchac.aar) не подключён в этой локальной сборке. Он автоматически собирается через gomobile в GitHub Actions или локально при установленном Android NDK.",
+                    text = s.goCoreUnavailable,
                     color = TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(14.dp)
@@ -104,7 +106,7 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("Артист или альбом") },
+                label = { Text(s.searchInputLabel) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 enabled = vm.goCoreAvailable
@@ -123,7 +125,7 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
         }
 
         if (downloads.isNotEmpty()) {
-            Text("Загрузки (только скачивание, без раздачи)", color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(s.downloadsActiveHeader, color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             downloads.forEach { d ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = SurfaceCard),
@@ -147,7 +149,7 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
                                 onClick = { vm.removeTorrent(d.infoHash) },
                                 modifier = Modifier.size(32.dp)
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = DangerRed, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Delete, contentDescription = s.delete, tint = DangerRed, modifier = Modifier.size(18.dp))
                             }
                         }
                         LinearProgressIndicator(
@@ -155,7 +157,7 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
                             modifier = Modifier.fillMaxWidth(),
                             color = AccentAmber
                         )
-                        Text("${"%.1f".format(d.percentDone)}% • ${d.state} • Сиды: ${d.seeders}", color = TextSecondary, fontSize = 12.sp)
+                        Text("${"%.1f".format(d.percentDone)}% • ${d.state} • ${s.seedersCount(d.seeders)}", color = TextSecondary, fontSize = 12.sp)
                     }
                 }
             }
@@ -173,10 +175,10 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(item.title, color = TextPrimary, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text("${item.source} • ${item.size} • Сиды: ${item.seeders}", color = TextSecondary, fontSize = 12.sp)
+                            Text("${item.source} • ${item.size} • ${s.seedersCount(item.seeders)}", color = TextSecondary, fontSize = 12.sp)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Icon(Icons.Default.Download, contentDescription = "Download", tint = AccentAmber)
+                        Icon(Icons.Default.Download, contentDescription = s.download, tint = AccentAmber)
                     }
                 }
             }
@@ -187,19 +189,19 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
     if (isInspecting) {
         AlertDialog(
             onDismissRequest = { vm.cancelInspectTorrent() },
-            title = { Text("Получение списка файлов") },
+            title = { Text(s.fetchingFilesTitle) },
             text = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     CircularProgressIndicator(color = AccentAmber, modifier = Modifier.size(28.dp))
-                    Text("Подключаемся к пирам торрента...", color = TextSecondary, fontSize = 14.sp)
+                    Text(s.fetchingFilesMsg, color = TextSecondary, fontSize = 14.sp)
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { vm.cancelInspectTorrent() }) { Text("Отмена") }
+                TextButton(onClick = { vm.cancelInspectTorrent() }) { Text(s.cancel) }
             }
         )
     }
@@ -213,7 +215,7 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
         }
         AlertDialog(
             onDismissRequest = { vm.dismissPendingTorrent() },
-            title = { Text(p.name.ifBlank { "Выбор файлов" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = { Text(p.name.ifBlank { s.chooseFilesTitle }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
                 if (p.error.isNotBlank()) {
                     Text(p.error, color = DangerRed)
@@ -245,12 +247,12 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = AccentText)
                     ) {
-                        Text("Скачать")
+                        Text(s.download)
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { vm.dismissPendingTorrent() }) { Text("Закрыть") }
+                TextButton(onClick = { vm.dismissPendingTorrent() }) { Text(s.close) }
             }
         )
     }
@@ -260,18 +262,18 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
         AlertDialog(
             onDismissRequest = { vm.cancelWifiWarning() },
             icon = { Icon(Icons.Default.Warning, contentDescription = null, tint = AccentAmber) },
-            title = { Text("Нет подключения к Wi-Fi") },
-            text = { Text("Вы используете мобильную сеть. Скачивание торрентов может израсходовать большой объём трафика. Продолжить загрузку?") },
+            title = { Text(s.noWifiTitle) },
+            text = { Text(s.noWifiMsg) },
             confirmButton = {
                 Button(
                     onClick = { vm.confirmDownloadTorrent(infoHash, paths) },
                     colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = AccentText)
                 ) {
-                    Text("Скачать всё равно")
+                    Text(s.downloadAnyway)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { vm.cancelWifiWarning() }) { Text("Отмена") }
+                TextButton(onClick = { vm.cancelWifiWarning() }) { Text(s.cancel) }
             }
         )
     }
@@ -281,17 +283,17 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
         var newUrl by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showSourcesDialog = false },
-            title = { Text("JSON-источники (${sources.size})") },
+            title = { Text(s.jsonSourcesTitle(sources.size)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = newUrl,
                         onValueChange = { newUrl = it },
-                        label = { Text("URL источника (.json)") },
+                        label = { Text(s.sourceUrlLabel) },
                         singleLine = true
                     )
-                    sources.forEach { s ->
-                        Text("• ${s.name} (${s.itemCount})", fontSize = 13.sp, color = TextSecondary)
+                    sources.forEach { sItem ->
+                        Text("• ${sItem.name} (${sItem.itemCount})", fontSize = 13.sp, color = TextSecondary)
                     }
                 }
             },
@@ -302,10 +304,10 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
                         newUrl = ""
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = AccentText)
-                ) { Text("Добавить") }
+                ) { Text(s.add) }
             },
             dismissButton = {
-                TextButton(onClick = { showSourcesDialog = false }) { Text("Закрыть") }
+                TextButton(onClick = { showSourcesDialog = false }) { Text(s.close) }
             }
         )
     }

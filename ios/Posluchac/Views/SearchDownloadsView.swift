@@ -22,10 +22,10 @@ struct SearchView: View {
                             Image(systemName: "exclamationmark.triangle")
                                 .font(.system(size: 38))
                                 .foregroundColor(PosluchacColors.accentAmber)
-                            Text("Торрент-ядро не загружено")
+                            Text(vm.s.coreNotLoadedTitle)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(PosluchacColors.textPrimary)
-                            Text("Соберите PosluchacCore.xcframework для поиска и загрузки торрентов")
+                            Text(vm.s.coreNotLoadedSubtitle)
                                 .font(.system(size: 13))
                                 .foregroundColor(PosluchacColors.textSecondary)
                                 .multilineTextAlignment(.center)
@@ -34,7 +34,7 @@ struct SearchView: View {
                         Spacer()
                     } else if vm.isSearching {
                         Spacer()
-                        ProgressView("Поиск...")
+                        ProgressView(vm.s.searchingProgress)
                             .tint(PosluchacColors.accentAmber)
                             .foregroundColor(PosluchacColors.textSecondary)
                         Spacer()
@@ -44,10 +44,10 @@ struct SearchView: View {
                             Image(systemName: "magnifyingglass")
                                 .font(.system(size: 38))
                                 .foregroundColor(PosluchacColors.textMuted)
-                            Text("Поиск музыки по торрентам")
+                            Text(vm.s.searchEmptyTitle)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(PosluchacColors.textPrimary)
-                            Text("Добавьте JSON-источники и введите запрос")
+                            Text(vm.s.searchEmptySubtitle)
                                 .font(.system(size: 13))
                                 .foregroundColor(PosluchacColors.textSecondary)
                         }
@@ -104,28 +104,28 @@ struct SearchView: View {
             }
         }
         .alert(
-            "Нет Wi-Fi подключения",
+            vm.s.noWifiTitle,
             isPresented: Binding(
                 get: { vm.wifiWarningPending != nil },
                 set: { if !$0 { vm.wifiWarningPending = nil } }
             )
         ) {
-            Button("Скачать по сотовой сети", role: .destructive) {
+            Button(vm.s.noWifiDownloadCellular, role: .destructive) {
                 if let w = vm.wifiWarningPending {
                     Task { await vm.confirmDownload(infoHash: w.infoHash, selectedPaths: w.paths, bypassWifiCheck: true) }
                 }
             }
-            Button("Отмена", role: .cancel) {
+            Button(vm.s.cancel, role: .cancel) {
                 vm.wifiWarningPending = nil
             }
         } message: {
-            Text("Вы используете мобильный интернет. Скачивание торрента может расходовать много трафика.")
+            Text(vm.s.noWifiMessage)
         }
     }
 
     private var headerBar: some View {
         HStack {
-            Text("Поиск")
+            Text(vm.s.searchTitle)
                 .font(.system(size: 24, weight: .bold))
                 .foregroundColor(PosluchacColors.textPrimary)
             Spacer()
@@ -133,7 +133,7 @@ struct SearchView: View {
                 Haptics.click()
                 showSourcesSheet = true
             } label: {
-                Label("Источники (\(vm.sources.count))", systemImage: "tray.full")
+                Label(vm.s.sourcesBtnCount(vm.sources.count), systemImage: "tray.full")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(PosluchacColors.accentAmber)
                     .padding(.horizontal, 12)
@@ -151,7 +151,7 @@ struct SearchView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(PosluchacColors.textMuted)
-            TextField("Исполнитель, альбом или трек...", text: $vm.searchQuery)
+            TextField(vm.s.searchPlaceholder, text: $vm.searchQuery)
                 .foregroundColor(PosluchacColors.textPrimary)
                 .submitLabel(.search)
                 .onSubmit {
@@ -163,7 +163,7 @@ struct SearchView: View {
                 hideKeyboard()
                 Task { await vm.performSearch() }
             } label: {
-                Text("Найти")
+                Text(vm.s.findBtn)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(PosluchacColors.accentText)
                     .padding(.horizontal, 12)
@@ -190,7 +190,7 @@ struct SearchView: View {
                         Task { await vm.performSearch() }
                     }
                 } label: {
-                    Text(fmt == "all" ? "Все" : fmt.uppercased())
+                    Text(fmt == "all" ? vm.s.filterAllFormats : fmt.uppercased())
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(isSelected ? PosluchacColors.accentText : PosluchacColors.textSecondary)
                         .padding(.horizontal, 14)
@@ -208,12 +208,12 @@ struct SearchView: View {
     private var sourcesSheet: some View {
         NavigationView {
             List {
-                Section("Добавить JSON-источник") {
+                Section(vm.s.addJsonSourceSection) {
                     HStack {
                         TextField("https://...", text: $newSourceUrl)
                             .keyboardType(.URL)
                             .autocapitalization(.none)
-                        Button("Добавить") {
+                        Button(vm.s.add) {
                             let url = newSourceUrl
                             newSourceUrl = ""
                             Task { await vm.addSource(url: url) }
@@ -222,16 +222,16 @@ struct SearchView: View {
                     }
                 }
 
-                Section("Активные источники") {
+                Section(vm.s.activeSourcesSection) {
                     if vm.sources.isEmpty {
-                        Text("Нет источников")
+                        Text(vm.s.noSourcesText)
                             .foregroundColor(.secondary)
                     } else {
                         ForEach(vm.sources) { src in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(src.name)
                                     .font(.headline)
-                                Text("\(src.itemCount) раздач • \(src.url)")
+                                Text(vm.s.sourceItemsLine(src.itemCount, src.url))
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                                     .lineLimit(1)
@@ -240,23 +240,23 @@ struct SearchView: View {
                                 Button(role: .destructive) {
                                     Task { await vm.deleteSource(id: src.id) }
                                 } label: {
-                                    Label("Удалить", systemImage: "trash")
+                                    Label(vm.s.delete, systemImage: "trash")
                                 }
                             }
                         }
                     }
                 }
             }
-            .navigationTitle("Источники")
+            .navigationTitle(vm.s.sourcesSheetTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Обновить") {
+                    Button(vm.s.refreshBtn) {
                         Task { await vm.syncSources() }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { showSourcesSheet = false }
+                    Button(vm.s.done) { showSourcesSheet = false }
                 }
             }
         }
@@ -266,7 +266,7 @@ struct SearchView: View {
         let files = pending.files ?? []
         return NavigationView {
             List {
-                Section(pending.name ?? "Файлы торрента") {
+                Section(pending.name ?? vm.s.torrentFilesSection) {
                     ForEach(files) { file in
                         let isSelected = selectedFiles.contains(file.path) || selectedFiles.isEmpty
                         Button {
@@ -296,17 +296,17 @@ struct SearchView: View {
                     }
                 }
             }
-            .navigationTitle("Выбор файлов")
+            .navigationTitle(vm.s.selectFilesTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") {
+                    Button(vm.s.cancel) {
                         selectedFiles.removeAll()
                         Task { await vm.cancelPendingTorrent() }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Скачать") {
+                    Button(vm.s.download) {
                         let paths = selectedFiles.isEmpty ? files.map { $0.path } : Array(selectedFiles)
                         selectedFiles.removeAll()
                         if let ih = pending.infoHash {
@@ -330,7 +330,7 @@ struct DownloadsView: View {
 
                 VStack(spacing: 0) {
                     HStack {
-                        Text("Загрузки")
+                        Text(vm.s.downloadsTitle)
                             .font(.system(size: 24, weight: .bold))
                             .foregroundColor(PosluchacColors.textPrimary)
                         Spacer()
@@ -345,10 +345,10 @@ struct DownloadsView: View {
                             Image(systemName: "arrow.down.circle")
                                 .font(.system(size: 40))
                                 .foregroundColor(PosluchacColors.textMuted)
-                            Text("Нет активных загрузок")
+                            Text(vm.s.noActiveDownloads)
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(PosluchacColors.textPrimary)
-                            Text("После завершения загрузки торрент автоматически закрывается, а треки переносятся в вашу папку")
+                            Text(vm.s.downloadsEmptyHint)
                                 .font(.system(size: 13))
                                 .foregroundColor(PosluchacColors.textSecondary)
                                 .multilineTextAlignment(.center)
@@ -383,13 +383,13 @@ struct DownloadsView: View {
 
                                 HStack(spacing: 12) {
                                     if item.state == "paused" {
-                                        Button("Продолжить") {
+                                        Button(vm.s.resumeBtn) {
                                             Task { await vm.resumeTorrent(infoHash: item.infoHash) }
                                         }
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundColor(PosluchacColors.accentAmber)
                                     } else {
-                                        Button("Пауза") {
+                                        Button(vm.s.pauseBtn) {
                                             Task { await vm.pauseTorrent(infoHash: item.infoHash) }
                                         }
                                         .font(.system(size: 12, weight: .semibold))
@@ -398,7 +398,7 @@ struct DownloadsView: View {
 
                                     Spacer()
 
-                                    Button("Удалить", role: .destructive) {
+                                    Button(vm.s.delete, role: .destructive) {
                                         Task { await vm.removeTorrent(infoHash: item.infoHash) }
                                     }
                                     .font(.system(size: 12, weight: .semibold))
