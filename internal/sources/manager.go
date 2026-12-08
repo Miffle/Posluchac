@@ -17,8 +17,13 @@ import (
 	"github.com/user/torrent-player/internal/search"
 )
 
-// AutoSyncInterval is how often sources are refreshed in the background.
-const AutoSyncInterval = 24 * time.Hour
+const (
+	// AutoSyncInterval is how often sources are refreshed in the background.
+	AutoSyncInterval = 24 * time.Hour
+	// DefaultSourceURL is the official RuTracker music JSON index seeded on first run.
+	DefaultSourceURL  = "https://raw.githubusercontent.com/Miffle/rutracker-music-links/refs/heads/main/rutracker-music.json"
+	DefaultSourceName = "RuTracker Music Index"
+)
 
 // Source represents an added repository/source.
 type Source struct {
@@ -81,6 +86,7 @@ func (m *Manager) Stop() {
 // AutoSyncInterval (or has never been synced). After that it repeats every
 // AutoSyncInterval. The goroutine exits when Stop() is called.
 func (m *Manager) StartAutoSync() {
+	m.seedDefaultSource()
 	go func() {
 		// Initial sync: check each source and refresh stale ones right away.
 		m.syncStale()
@@ -114,6 +120,11 @@ func (m *Manager) syncStale() {
 
 func (m *Manager) initSchema() error {
 	tables := `
+	CREATE TABLE IF NOT EXISTS app_settings (
+		key TEXT PRIMARY KEY,
+		value TEXT
+	);
+
 	CREATE TABLE IF NOT EXISTS sources (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name TEXT NOT NULL,
@@ -224,6 +235,21 @@ func (m *Manager) initSchema() error {
 	}
 
 	return nil
+}
+
+func (m *Manager) seedDefaultSource() {
+	var seeded string
+	if err := m.db.QueryRow(`SELECT value FROM app_settings WHERE key = 'default_source_seeded'`).Scan(&seeded); err == nil && seeded == "1" {
+		return
+	}
+	var count int
+	if err := m.db.QueryRow(`SELECT count(*) FROM sources`).Scan(&count); err == nil && count == 0 {
+		_, _ = m.db.Exec(
+			`INSERT OR IGNORE INTO sources (name, url, item_count, synced_at) VALUES (?, ?, 0, '1970-01-01 00:00:00')`,
+			DefaultSourceName, DefaultSourceURL,
+		)
+	}
+	_, _ = m.db.Exec(`INSERT OR REPLACE INTO app_settings (key, value) VALUES ('default_source_seeded', '1')`)
 }
 
 // AddSource fetches a remote JSON source, stores it in SQLite, and indexes all downloads.
