@@ -226,6 +226,29 @@ export namespace library {
 
 }
 
+export namespace logger {
+	
+	export class Entry {
+	    timestamp: string;
+	    level: string;
+	    scope: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Entry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.timestamp = source["timestamp"];
+	        this.level = source["level"];
+	        this.scope = source["scope"];
+	        this.message = source["message"];
+	    }
+	}
+
+}
+
 export namespace lyrics {
 	
 	export class Result {

@@ -21,6 +21,7 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
+	"github.com/user/torrent-player/internal/logger"
 	"golang.org/x/time/rate"
 )
 
@@ -122,6 +123,7 @@ type Engine struct {
 	cacheMu           sync.Mutex
 	exportingMu       sync.Mutex
 	exportingFiles    map[string]bool
+	lastDiagLogAt     time.Time
 	dhtNodesMu        *sync.Mutex
 	dhtNodes          map[string]struct{}
 	dhtStopCh         chan struct{}
@@ -216,6 +218,9 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		e.restoreSpeedLimits()
 		e.restoreCacheLimit()
 	}
+
+	logger.Info("torrent", "engine started: listenPort=%d disableUTP=%v noUpload=%v maxAllocPerConn=%d conns=%d halfOpen=%d dlLimit=%dKB/s ulLimit=%dKB/s",
+		client.LocalPort(), cfg.DisableUTP, noUpload, cfg.MaxAllocPeerRequestDataPerConn, cfg.EstablishedConnsPerTorrent, cfg.HalfOpenConnsPerTorrent, e.downloadLimitKBps, e.uploadLimitKBps)
 
 	return e, nil
 }
@@ -752,10 +757,18 @@ func (e *Engine) AddMagnetPending(magnetURI string) (string, []FileInfo, error) 
 	select {
 	case <-t.GotInfo():
 	case <-time.After(35 * time.Second):
+		st := t.Stats()
+		logger.Warn("torrent", "AddMagnetPending metadata timeout for %s (peers total=%d active=%d halfOpen=%d)", infoHash, st.TotalPeers, st.ActivePeers, st.HalfOpenPeers)
 		if !exists {
 			t.Drop()
 		}
 		return "", nil, fmt.Errorf("таймаут получения списка файлов (нет активных пиров для передачи метаданных)")
+	}
+
+	info := t.Info()
+	if info != nil {
+		logger.Debug("torrent", "AddMagnetPending got info: %s (%q) files=%d pieces=%d pieceLen=%d",
+			t.InfoHash().HexString(), t.Name(), len(t.Files()), t.NumPieces(), info.PieceLength)
 	}
 
 	e.saveTorrentMetainfo(t)
@@ -810,8 +823,13 @@ func (e *Engine) AddTorrentFilePending(filePath string) (string, []FileInfo, err
 	select {
 	case <-t.GotInfo():
 	case <-time.After(15 * time.Second):
+		logger.Warn("torrent", "AddTorrentFilePending GotInfo timeout for %s", infoHash)
 		t.Drop()
 		return "", nil, fmt.Errorf("таймаут чтения .torrent")
+	}
+	if info := t.Info(); info != nil {
+		logger.Debug("torrent", "AddTorrentFilePending got info: %s (%q) files=%d pieces=%d pieceLen=%d",
+			t.InfoHash().HexString(), t.Name(), len(t.Files()), t.NumPieces(), info.PieceLength)
 	}
 
 	t.CancelPieces(0, t.NumPieces())
@@ -961,6 +979,8 @@ func (e *Engine) DownloadSelectedFiles(infoHash string, selectedPaths []string) 
 	e.mu.Unlock()
 
 	e.saveTorrent(infoHash, mt.Name, mt.MagnetURI, mt.SelectedPaths, StateDownloading)
+	logger.Info("torrent", "DownloadSelectedFiles: %s (%q) selected=%d downloadAll=%v dlLimit=%dKB/s",
+		infoHash, mt.Name, len(mt.SelectedPaths), isDownloadAll, e.downloadLimitKBps)
 
 	return nil
 }
@@ -1241,6 +1261,8 @@ func (e *Engine) OpenFileReader(infoHash, fileName string) (io.ReadSeekCloser, e
 	r := targetFile.NewReader()
 	r.SetResponsive()
 	r.SetReadahead(readahead)
+	logger.Debug("torrent", "OpenFileReader: hash=%s file=%q size=%d pieces=[%d..%d) readahead=%d managed=%v",
+		infoHash, targetFile.Path(), targetFile.Length(), begin, end, readahead, isManaged)
 	return r, nil
 }
 
@@ -1580,6 +1602,22 @@ func (e *Engine) GetProgress() []DownloadProgress {
 			DownloadLimitKBps: e.downloadLimitKBps,
 			UploadLimitKBps:   e.uploadLimitKBps,
 		})
+	}
+
+	if logger.IsDevMode() && len(result) > 0 && now.Sub(e.lastDiagLogAt) >= 5*time.Second {
+		e.lastDiagLogAt = now
+		for _, mt := range e.torrents {
+			if mt.T == nil || mt.State == StatePaused {
+				continue
+			}
+			st := mt.T.Stats()
+			if mt.State == StateDownloading || mt.downloadSpeed > 0 {
+				logger.Debug("torrent-stat", "%s (%q) state=%s dl=%.1fKB/s ul=%.1fKB/s seeds=%d active=%d halfOpen=%d pending=%d total=%d chunks=%d/%d/%d bytesRead=%d",
+					mt.InfoHash[:8], mt.Name, mt.State, mt.downloadSpeed/1024, mt.uploadSpeed/1024,
+					st.ConnectedSeeders, st.ActivePeers, st.HalfOpenPeers, st.PendingPeers, st.TotalPeers,
+					st.ChunksReadUseful.Int64(), st.ChunksRead.Int64(), st.ChunksWritten.Int64(), st.BytesReadData.Int64())
+			}
+		}
 	}
 
 	// Stable deterministic sorting: newest first (AddedAt DESC), tie-breaker by InfoHash
@@ -2033,6 +2071,21 @@ type FileInfo struct {
 	PercentDone    float64 `json:"percentDone"`
 	IsSelected     bool    `json:"isSelected"`
 	IsComplete     bool    `json:"isComplete"`
+}
+
+// DiagnosticStatus returns a human-readable snapshot of the torrent client, active peers, and queues.
+func (e *Engine) DiagnosticStatus() string {
+	if e == nil || e.client == nil {
+		return "torrent engine not initialized"
+	}
+	var sb strings.Builder
+	e.client.WriteStatus(&sb)
+	out := sb.String()
+	const maxDiagBytes = 16 * 1024
+	if len(out) > maxDiagBytes {
+		out = out[:maxDiagBytes] + "\n... [truncated]"
+	}
+	return out
 }
 
 // isAudioFile returns true if the file extension is a common audio format.

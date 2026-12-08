@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { onMounted, computed, ref, watch } from 'vue'
+import { onMounted, onUnmounted, computed, ref, watch } from 'vue'
 import {
   SlidersHorizontal,
   Globe,
@@ -18,12 +18,15 @@ import {
   Check,
   Database,
   Plus,
-  Server
+  Server,
+  Terminal,
+  Copy
 } from 'lucide-vue-next'
 import { useSettingsStore, type Language, type LibraryFolder } from '../store/settings'
 import { useUpdaterStore } from '../store/updater'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
+import { EventsOn } from '../../wailsjs/runtime/runtime'
 import {
   OpenExternalURL,
   GetCacheStats,
@@ -37,7 +40,12 @@ import {
   SyncSources,
   ListJackettSources,
   AddJackettSource,
-  DeleteJackettSource
+  DeleteJackettSource,
+  IsDevMode,
+  GetLogs,
+  ClearLogs,
+  OpenLogsFolder,
+  ExportDiagnosticReport
 } from '../../wailsjs/go/main/App'
 
 const settings = useSettingsStore()
@@ -55,6 +63,56 @@ const cacheLimitMB = ref(0)
 const isClearingCache = ref(false)
 const cacheMessage = ref('')
 const betaUpdatesEnabled = ref(false)
+
+interface LogEntryItem {
+  timestamp: string
+  level: string
+  scope: string
+  message: string
+}
+
+const devMode = ref(false)
+const devLogs = ref<LogEntryItem[]>([])
+const devLevelFilter = ref<'ALL' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR'>('ALL')
+let stopDevListener: (() => void) | null = null
+
+const filteredDevLogs = computed(() => {
+  const list = devLevelFilter.value === 'ALL'
+    ? devLogs.value
+    : devLogs.value.filter(e => e.level === devLevelFilter.value)
+  return [...list].reverse()
+})
+
+async function refreshDevLogs() {
+  if (!devMode.value) return
+  try {
+    const res = await GetLogs(400)
+    devLogs.value = (res || []) as LogEntryItem[]
+  } catch { /* ignore */ }
+}
+
+async function copyDiagnosticReportHandler() {
+  try {
+    const report = await ExportDiagnosticReport()
+    await navigator.clipboard.writeText(report)
+    dialog.toast(t('settings.devCopiedToast'), 'success')
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
+async function clearDevLogsHandler() {
+  try {
+    await ClearLogs()
+    devLogs.value = []
+  } catch { /* ignore */ }
+}
+
+async function openLogsFolderHandler() {
+  try {
+    await OpenLogsFolder()
+  } catch { /* ignore */ }
+}
 
 interface SourceItem {
   id: number
@@ -358,6 +416,25 @@ onMounted(async () => {
   try {
     betaUpdatesEnabled.value = await GetBetaUpdatesEnabled()
   } catch { /* ignore */ }
+  try {
+    devMode.value = await IsDevMode()
+    if (devMode.value) {
+      await refreshDevLogs()
+    }
+  } catch { /* ignore */ }
+  stopDevListener = EventsOn('devmode:changed', async (enabled: boolean) => {
+    devMode.value = !!enabled
+    if (devMode.value) {
+      await refreshDevLogs()
+    }
+  })
+})
+
+onUnmounted(() => {
+  if (stopDevListener) {
+    stopDevListener()
+    stopDevListener = null
+  }
 })
 
 async function handleToggleBetaUpdates(enabled: boolean) {
@@ -839,7 +916,66 @@ async function handleToggleBetaUpdates(enabled: boolean) {
         </div>
       </section>
 
-      <!-- 6. About Section -->
+      <!-- 6.5 Developer Mode & Logs Section (only visible when launched with --dev) -->
+      <section v-if="devMode" class="settings-card dev-mode-card">
+        <div class="card-header">
+          <div class="card-icon"><Terminal :size="18" :stroke-width="1.8" /></div>
+          <div>
+            <h2 class="card-title">{{ t('settings.devModeTitle') }}</h2>
+            <p class="card-desc">{{ t('settings.devModeDesc') }}</p>
+          </div>
+        </div>
+
+        <div class="dev-actions-bar">
+          <button class="action-btn" @click="copyDiagnosticReportHandler">
+            <Copy :size="14" :stroke-width="2" />
+            <span>{{ t('settings.devCopyReport') }}</span>
+          </button>
+          <button class="secondary-btn" @click="refreshDevLogs">
+            <RefreshCw :size="14" :stroke-width="1.8" />
+            <span>{{ t('settings.devRefreshLogs') }}</span>
+          </button>
+          <button class="secondary-btn" @click="openLogsFolderHandler">
+            <FolderOpen :size="14" :stroke-width="1.8" />
+            <span>{{ t('settings.devOpenFolder') }}</span>
+          </button>
+          <button class="secondary-btn" @click="clearDevLogsHandler">
+            <Trash2 :size="14" :stroke-width="1.8" />
+            <span>{{ t('settings.devClearLogs') }}</span>
+          </button>
+        </div>
+
+        <div class="dev-filter-pills">
+          <button
+            v-for="lvl in (['ALL', 'DEBUG', 'INFO', 'WARN', 'ERROR'] as const)"
+            :key="lvl"
+            class="pill-btn"
+            :class="{ active: devLevelFilter === lvl }"
+            @click="devLevelFilter = lvl"
+          >
+            {{ lvl === 'ALL' ? t('settings.devFilterAll') : lvl }}
+          </button>
+        </div>
+
+        <div class="dev-log-console">
+          <div v-if="filteredDevLogs.length === 0" class="dev-log-empty">{{ t('settings.devNoLogs') }}</div>
+          <div
+            v-for="(entry, idx) in filteredDevLogs"
+            :key="idx"
+            class="dev-log-line"
+            :class="'lvl-' + entry.level.toLowerCase()"
+          >
+            <span class="log-ts">{{ entry.timestamp }}</span>
+            <span class="log-lvl">[{{ entry.level }}]</span>
+            <span class="log-scope">[{{ entry.scope }}]</span>
+            <span class="log-msg">{{ entry.message }}</span>
+          </div>
+        </div>
+
+        <p class="lan-hint" style="margin-top: 8px;">{{ t('settings.devHint') }}</p>
+      </section>
+
+      <!-- 7. About Section -->
       <section class="settings-card">
         <div class="card-header">
           <div class="card-icon"><Info :size="18" :stroke-width="1.8" /></div>
@@ -1635,5 +1771,63 @@ input:checked + .slider:before {
   text-align: left;
   font-family: var(--font-mono);
 }
+
+.dev-mode-card {
+  border-color: var(--accent-border);
+}
+
+.dev-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.dev-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.dev-log-console {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  max-height: 280px;
+  overflow-y: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dev-log-empty {
+  color: var(--text3);
+  text-align: center;
+  padding: 18px 0;
+}
+
+.dev-log-line {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  word-break: break-word;
+}
+
+.log-ts { color: var(--text3); flex-shrink: 0; }
+.log-lvl { font-weight: 700; flex-shrink: 0; }
+.log-scope { color: var(--accent); flex-shrink: 0; }
+.log-msg { color: var(--text2); white-space: pre-wrap; }
+
+.dev-log-line.lvl-error .log-lvl,
+.dev-log-line.lvl-error .log-msg { color: #e06c75; }
+.dev-log-line.lvl-warn .log-lvl,
+.dev-log-line.lvl-warn .log-msg { color: #e5c07b; }
+.dev-log-line.lvl-debug .log-lvl,
+.dev-log-line.lvl-debug .log-msg { color: var(--text3); }
 
 </style>

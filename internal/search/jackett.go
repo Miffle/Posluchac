@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/user/torrent-player/internal/logger"
 )
 
 const (
@@ -78,8 +80,10 @@ func (jm *JackettManager) AddSource(rawURL, apiKey, customName string) (*Jackett
 
 	serverTitle, err := jm.verifyCaps(endpointURL)
 	if err != nil {
+		logger.Warn("jackett", "AddSource verifyCaps failed for %s: %v", endpointURL, err)
 		return nil, err
 	}
+	logger.Info("jackett", "AddSource verified %s (server=%q)", endpointURL, serverTitle)
 
 	name := strings.TrimSpace(customName)
 	if name == "" {
@@ -390,9 +394,15 @@ func (jm *JackettManager) searchSource(ctx context.Context, src JackettSource, q
 
 	res, errCode, err := jm.executeTorznabSearch(ctx, u, q, query, limit, src.Name)
 	if err != nil && !hasExplicitCat && applyCat && isCategoryError(errCode, err.Error()) {
+		logger.Debug("jackett", "indexer %q rejected cat=3000 (%s), retrying without cat", src.Name, errCode)
 		// Retry without cat filter if a custom indexer rejects cat=3000
 		q.Del("cat")
 		res, _, err = jm.executeTorznabSearch(ctx, u, q, query, limit, src.Name)
+	}
+	if err != nil {
+		logger.Warn("jackett", "search %q on %s failed: %v", query, src.URL, err)
+	} else {
+		logger.Debug("jackett", "search %q on %s returned %d results", query, src.URL, len(res))
 	}
 	return res, err
 }
@@ -662,12 +672,15 @@ func ResolveTorrentURL(ctx context.Context, rawURL string) (magnetURI string, to
 	if err != nil {
 		var mr errMagnetRedirect
 		if errors.As(err, &mr) {
+			logger.Debug("jackett", "ResolveTorrentURL %s redirected to magnet", trimmed)
 			return mr.magnetURI, nil, nil
 		}
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) && strings.HasPrefix(strings.ToLower(urlErr.URL), "magnet:") {
+			logger.Debug("jackett", "ResolveTorrentURL %s redirected to magnet", trimmed)
 			return urlErr.URL, nil, nil
 		}
+		logger.Warn("jackett", "ResolveTorrentURL %s failed: %v", trimmed, err)
 		return "", nil, fmt.Errorf("download torrent from URL: %w", err)
 	}
 	defer resp.Body.Close()
@@ -699,6 +712,7 @@ func ResolveTorrentURL(ctx context.Context, rawURL string) (magnetURI string, to
 		}
 	}
 
+	logger.Debug("jackett", "ResolveTorrentURL %s downloaded %d bytes", trimmed, len(data))
 	return "", data, nil
 }
 

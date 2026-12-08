@@ -19,6 +19,7 @@ import (
 	"github.com/gopxl/beep/speaker"
 	"github.com/gopxl/beep/vorbis"
 	"github.com/gopxl/beep/wav"
+	"github.com/user/torrent-player/internal/logger"
 )
 
 const (
@@ -143,12 +144,14 @@ func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, sta
 	p.track = &track
 	p.mu.Unlock()
 
+	logger.Debug("audio", "loadTrack start: hash=%s file=%q ext=%s paused=%v", track.InfoHash, track.FileName, ext, startPaused)
 	streamer, format, err := decode(r, ext)
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if gen != p.loadGen {
+		logger.Debug("audio", "loadTrack superseded while buffering: %q", track.FileName)
 		// Another track or Stop() superseded this load while buffering
 		if streamer != nil {
 			_ = streamer.Close()
@@ -161,8 +164,10 @@ func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, sta
 
 	if err != nil {
 		_ = r.Close()
+		logger.Error("audio", "decode audio failed (%q, ext=%s): %v", track.FileName, ext, err)
 		return fmt.Errorf("decode audio: %w", err)
 	}
+	logger.Debug("audio", "loadTrack ready: %q sampleRate=%d len=%d", track.FileName, format.SampleRate, streamer.Len())
 
 	p.streamer = streamer
 	p.format = format
