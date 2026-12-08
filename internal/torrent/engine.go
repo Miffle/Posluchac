@@ -82,7 +82,8 @@ var defaultPublicTrackers = [][]string{
 	{"udp://exodus.desync.com:6969/announce"},
 	{"udp://open.demonii.com:1337/announce"},
 	{"udp://tracker.openbittorrent.com:6969/announce"},
-	{"http://tracker.openbittorrent.com:80/announce"},
+	{"http://tracker.opentrackr.org:1337/announce"},
+	{"https://tracker.tamersunion.org:443/announce"},
 }
 
 func injectPublicTrackers(spec *torrent.TorrentSpec) {
@@ -570,10 +571,12 @@ func (e *Engine) saveTorrentMetainfo(t *torrent.Torrent) {
 
 // syncExportToCache ensures that any completed files that exist in exportDir are also present in cacheDir,
 // using hard links (or copies) so anacrolix/torrent can verify and seed existing pieces.
-func (e *Engine) syncExportToCache(t *torrent.Torrent) {
+// Returns true if at least one file was imported into cacheDir.
+func (e *Engine) syncExportToCache(t *torrent.Torrent) bool {
 	if t == nil || t.Info() == nil {
-		return
+		return false
 	}
+	imported := false
 	for _, f := range t.Files() {
 		fLen := f.Length()
 		if fLen <= 0 {
@@ -589,10 +592,15 @@ func (e *Engine) syncExportToCache(t *torrent.Torrent) {
 			(exportErr == nil && exportFi.Size() >= fLen) {
 			_ = os.MkdirAll(filepath.Dir(dstInCache), 0o755)
 			if err := os.Link(srcInExport, dstInCache); err != nil {
-				_ = copyFile(srcInExport, dstInCache)
+				if copyErr := copyFile(srcInExport, dstInCache); copyErr == nil {
+					imported = true
+				}
+			} else {
+				imported = true
 			}
 		}
 	}
+	return imported
 }
 
 func (e *Engine) restoreTorrents() {
@@ -922,9 +930,10 @@ func (e *Engine) DownloadSelectedFiles(infoHash string, selectedPaths []string) 
 	mt.T.AllowDataUpload()
 	mt.T.AddTrackers(defaultPublicTrackers)
 
-	// Sync any already downloaded files from export to cache and verify pieces
-	e.syncExportToCache(mt.T)
-	mt.T.VerifyData()
+	// Sync any already downloaded files from export to cache and verify pieces only if imported
+	if e.syncExportToCache(mt.T) {
+		mt.T.VerifyData()
+	}
 
 	isDownloadAll := len(selectedPaths) == 0 && len(mt.SelectedPaths) == 0
 	mt.DownloadAll = isDownloadAll
@@ -1260,7 +1269,6 @@ func (e *Engine) OpenFileReader(infoHash, fileName string) (io.ReadSeekCloser, e
 		readahead = fLen
 	}
 	r := targetFile.NewReader()
-	r.SetResponsive()
 	r.SetReadahead(readahead)
 	logger.Debug("torrent", "OpenFileReader: hash=%s file=%q size=%d pieces=[%d..%d) readahead=%d managed=%v",
 		infoHash, targetFile.Path(), targetFile.Length(), begin, end, readahead, isManaged)
