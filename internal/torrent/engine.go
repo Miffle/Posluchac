@@ -120,6 +120,8 @@ type Engine struct {
 	uploadLimitKBps   int
 	cacheLimitMB      int
 	cacheMu           sync.Mutex
+	exportingMu       sync.Mutex
+	exportingFiles    map[string]bool
 	dhtNodesMu        *sync.Mutex
 	dhtNodes          map[string]struct{}
 	dhtStopCh         chan struct{}
@@ -168,6 +170,14 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		return true
 	}
 	cfg.DisablePEX = false
+	cfg.DisableUTP = true // Pure-Go uTP (-tags disable_libutp) uses a global mutex and small windows; use TCP for peer data while keeping UDP for DHT/trackers.
+	cfg.EstablishedConnsPerTorrent = 80
+	cfg.HalfOpenConnsPerTorrent = 40
+	cfg.TotalHalfOpenConns = 150
+	cfg.MaxAllocPeerRequestDataPerConn = 4 << 20 // 4 MB pipelined in-flight requests per peer
+	cfg.MaxUnverifiedBytes = 128 << 20
+	cfg.PieceHashersPerTorrent = 4
+	cfg.DialRateLimiter = rate.NewLimiter(40, 40)
 	cfg.Seed = !noUpload
 	cfg.NoUpload = noUpload
 	cfg.DownloadRateLimiter = downloadLimiter
@@ -192,6 +202,7 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		db:              db,
 		downloadLimiter: downloadLimiter,
 		uploadLimiter:   uploadLimiter,
+		exportingFiles:  make(map[string]bool),
 		dhtNodes:        dhtNodesMap,
 		dhtNodesMu:      dhtNodesMu,
 		dhtStopCh:       make(chan struct{}),
@@ -1167,30 +1178,70 @@ func (e *Engine) OpenFileReader(infoHash, fileName string) (io.ReadSeekCloser, e
 	normTarget := normalizeRelPath(fileName)
 	baseTarget := filepath.Base(normTarget)
 
+	var targetFile *torrent.File
 	for _, f := range t.Files() {
 		fNorm := normalizeRelPath(f.Path())
-		fBase := filepath.Base(fNorm)
-
-		if fNorm == normTarget || fBase == baseTarget || f.Path() == fileName || filepath.Base(f.Path()) == fileName {
-			f.SetPriority(torrent.PiecePriorityNormal)
-			f.Download()
-
-			begin := f.BeginPieceIndex()
-			end := f.EndPieceIndex()
-
-			// Prioritize the initial audio chunks aggressively with PiecePriorityNow
-			for i := begin; i < end && i < begin+8; i++ {
-				t.Piece(i).SetPriority(torrent.PiecePriorityNow)
+		if fNorm == normTarget || f.Path() == fileName {
+			targetFile = f
+			break
+		}
+	}
+	if targetFile == nil {
+		for _, f := range t.Files() {
+			fNorm := normalizeRelPath(f.Path())
+			fBase := filepath.Base(fNorm)
+			if fBase == baseTarget || filepath.Base(f.Path()) == fileName {
+				targetFile = f
+				break
 			}
+		}
+	}
+	if targetFile == nil {
+		return nil, fmt.Errorf("file %q not found in torrent %s", fileName, infoHash)
+	}
 
-			r := f.NewReader()
-			r.SetResponsive()
-			r.SetReadahead(2 * 1024 * 1024)
-			return r, nil
+	// If this is a preview-only pending torrent, stop downloading any previously previewed track
+	// so peer bandwidth focuses exclusively on the active track.
+	e.mu.RLock()
+	_, isManaged := e.torrents[infoHashLower]
+	if !isManaged {
+		_, isManaged = e.torrents[infoHashUpper]
+	}
+	if !isManaged {
+		_, isManaged = e.torrents[infoHash]
+	}
+	e.mu.RUnlock()
+	if !isManaged {
+		for _, f := range t.Files() {
+			if f != targetFile && f.BytesCompleted() < f.Length() {
+				f.SetPriority(torrent.PiecePriorityNone)
+			}
 		}
 	}
 
-	return nil, fmt.Errorf("file %q not found in torrent %s", fileName, infoHash)
+	targetFile.SetPriority(torrent.PiecePriorityHigh)
+	t.DownloadPieces(targetFile.BeginPieceIndex(), targetFile.EndPieceIndex())
+	targetFile.Download()
+
+	begin := targetFile.BeginPieceIndex()
+	end := targetFile.EndPieceIndex()
+
+	// Prioritize initial audio chunks (headers/tags) AND the final piece (seek tables/VBR/ID3v1)
+	for i := begin; i < end && i < begin+4; i++ {
+		t.Piece(i).SetPriority(torrent.PiecePriorityNow)
+	}
+	if end > begin {
+		t.Piece(end - 1).SetPriority(torrent.PiecePriorityNow)
+	}
+
+	readahead := int64(16 * 1024 * 1024)
+	if fLen := targetFile.Length(); fLen > 0 && fLen < readahead {
+		readahead = fLen
+	}
+	r := targetFile.NewReader()
+	r.SetResponsive()
+	r.SetReadahead(readahead)
+	return r, nil
 }
 
 // ExportStreamedFile ensures that a specific file from a torrent is completely downloaded
@@ -1448,14 +1499,27 @@ func (e *Engine) GetProgress() []DownloadProgress {
 
 				downloaded += fComp
 
-				// If 100% complete in cache, export it asynchronously
+				// If 100% complete in cache, export it asynchronously (guarded against duplicate copies)
 				if f.BytesCompleted() == fLen && fLen > 0 {
 					if fi, statErr := os.Stat(dst); os.IsNotExist(statErr) || (statErr == nil && fi.Size() < fLen) {
 						src := filepath.Join(e.cacheDir, f.Path())
 						if srcFi, srcErr := os.Stat(src); srcErr == nil && srcFi.Size() >= fLen {
-							go func(s, d string) {
-								_ = copyFile(s, d)
-							}(src, dst)
+							e.exportingMu.Lock()
+							alreadyExporting := e.exportingFiles[dst]
+							if !alreadyExporting {
+								e.exportingFiles[dst] = true
+							}
+							e.exportingMu.Unlock()
+							if !alreadyExporting {
+								go func(s, d string) {
+									defer func() {
+										e.exportingMu.Lock()
+										delete(e.exportingFiles, d)
+										e.exportingMu.Unlock()
+									}()
+									_ = copyFile(s, d)
+								}(src, dst)
+							}
 						}
 					}
 				}

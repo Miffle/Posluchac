@@ -58,15 +58,17 @@ type Status struct {
 
 // Player manages audio playback.
 type Player struct {
-	mu           sync.Mutex
-	state        PlayerState
-	ctrl         *beep.Ctrl
-	vol          *effects.Volume
-	streamer     beep.StreamSeekCloser
-	format       beep.Format
-	track        *TrackInfo
-	volume       float64 // 0.0 – 1.0, mapped to beep volume
-	onTrackEnded func()
+	mu              sync.Mutex
+	state           PlayerState
+	ctrl            *beep.Ctrl
+	vol             *effects.Volume
+	streamer        beep.StreamSeekCloser
+	format          beep.Format
+	track           *TrackInfo
+	volume          float64 // 0.0 – 1.0, mapped to beep volume
+	onTrackEnded    func()
+	loadGen         uint64
+	loadingInfoHash string
 }
 
 // NewPlayer initialises the speaker and returns a Player.
@@ -124,15 +126,41 @@ func (p *Player) LoadPaused(r io.ReadSeekCloser, ext string, track TrackInfo, po
 	return p.loadTrack(r, ext, track, true, positionSec)
 }
 
+// IsLoading reports whether the player is currently buffering/decoding a stream for infoHash.
+func (p *Player) IsLoading(infoHash string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.loadingInfoHash != "" && strings.EqualFold(p.loadingInfoHash, infoHash)
+}
+
 func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, startPaused bool, positionSec float64) error {
+	p.mu.Lock()
+	// Stop any existing playback and bump generation before blocking on stream decode
+	p.stopLocked()
+	p.loadGen++
+	gen := p.loadGen
+	p.loadingInfoHash = track.InfoHash
+	p.track = &track
+	p.mu.Unlock()
+
+	streamer, format, err := decode(r, ext)
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	// Stop any existing playback
-	p.stopLocked()
+	if gen != p.loadGen {
+		// Another track or Stop() superseded this load while buffering
+		if streamer != nil {
+			_ = streamer.Close()
+		} else {
+			_ = r.Close()
+		}
+		return nil
+	}
+	p.loadingInfoHash = ""
 
-	streamer, format, err := decode(r, ext)
 	if err != nil {
+		_ = r.Close()
 		return fmt.Errorf("decode audio: %w", err)
 	}
 
@@ -277,6 +305,8 @@ func (p *Player) SetVolume(v float64) {
 func (p *Player) Stop() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.loadGen++
+	p.loadingInfoHash = ""
 	p.stopLocked()
 }
 

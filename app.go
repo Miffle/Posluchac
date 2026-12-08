@@ -742,10 +742,15 @@ func (a *App) DownloadSelectedFiles(infoHash string, selectedPaths []string) err
 
 // CancelPendingTorrent drops a pending preview torrent without saving or downloading it.
 func (a *App) CancelPendingTorrent(infoHash string) {
-	st := a.player.Status()
-	if st.Track != nil && strings.EqualFold(st.Track.InfoHash, infoHash) && st.State == audio.StatePlaying {
-		// Don't kill audio stream if user is actively listening to preview
-		return
+	if a.player != nil {
+		if a.player.IsLoading(infoHash) {
+			return
+		}
+		st := a.player.Status()
+		if st.Track != nil && strings.EqualFold(st.Track.InfoHash, infoHash) && st.State != audio.StateStopped {
+			// Don't kill audio stream if user is actively listening or paused on preview
+			return
+		}
 	}
 	a.engine.CancelPendingTorrent(infoHash)
 }
