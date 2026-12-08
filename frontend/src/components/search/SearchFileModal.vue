@@ -13,8 +13,8 @@ import {
   Play,
   Download
 } from 'lucide-vue-next'
-import { PlayTrack } from '../../../wailsjs/go/main/App'
 import { useDownloadsStore, type TorrentFile } from '../../store/downloads'
+import { usePlayerStore, type QueueTrack } from '../../store/player'
 import { useDialogStore } from '../../store/dialog'
 import { useI18n } from '../../i18n'
 
@@ -43,6 +43,7 @@ const emit = defineEmits<{
 }>()
 
 const downloadsStore = useDownloadsStore()
+const playerStore = usePlayerStore()
 const dialog = useDialogStore()
 const { t } = useI18n()
 
@@ -333,11 +334,22 @@ async function streamTrack(file: TorrentFile) {
   if (streamingPath.value === file.path) return
   const currentHash = props.infoHash
   const currentPath = file.path
+  const audioQueue: QueueTrack[] = props.files
+    .filter(f => isAudio(f.name))
+    .map(f => ({
+      infoHash: currentHash,
+      filePath: f.path,
+      fileName: f.name,
+    }))
   streamingPath.value = currentPath
   dialog.toast(t('search.toastBufferingTrack'), 'info')
   try {
-    await PlayTrack(currentHash, currentPath)
-    if (streamingPath.value === currentPath && props.infoHash === currentHash) {
+    await playerStore.play(currentHash, currentPath, audioQueue, { throwOnError: true })
+    if (
+      streamingPath.value === currentPath &&
+      props.infoHash === currentHash &&
+      playerStore.status.track?.filePath === currentPath
+    ) {
       dialog.toast(`${t('search.toastNowPlaying')} ${file.name}`, 'success')
     }
   } catch (e: any) {

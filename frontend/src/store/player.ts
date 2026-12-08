@@ -18,6 +18,7 @@ export interface PlayerStatus {
   positionSec: number
   durationSec: number
   volume: number
+  loading?: boolean
 }
 
 export type RepeatMode = 'off' | 'all' | 'one'
@@ -94,9 +95,22 @@ export const usePlayerStore = defineStore('player', () => {
   let isPollInFlight = false
   let pendingImmediatePoll = false
   let lastState = 'stopped'
+  let statusEpoch = 0
+  let activeTransitionCount = 0
   let volumeInitialized = false
   let sessionRestored = false
   let sessionSaveTick = 0
+
+  async function withPlaybackTransition<T>(fn: () => Promise<T>): Promise<T> {
+    statusEpoch++
+    activeTransitionCount++
+    lastState = 'stopped'
+    try {
+      return await fn()
+    } finally {
+      activeTransitionCount = Math.max(0, activeTransitionCount - 1)
+    }
+  }
 
   const SESSION_STORAGE_KEY = 'posluchac_playback_session'
 
@@ -176,7 +190,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function getPollIntervalMs(): number {
-    if (status.value.state === 'playing') return 250
+    if (status.value.state === 'playing' || status.value.loading) return 250
     if (status.value.state === 'paused') return 1000
     return 2500
   }
@@ -206,9 +220,16 @@ export const usePlayerStore = defineStore('player', () => {
         volumeInitialized = true
       }
 
+      const epoch = statusEpoch
       const s = (await GetStatus()) as PlayerStatus
+      if (epoch !== statusEpoch) {
+        return
+      }
       if (!sessionRestored && s.state === 'stopped' && playlist.value.length === 0) {
         await restorePlaybackSession()
+      }
+      if (epoch !== statusEpoch) {
+        return
       }
       const prev = lastState
       lastState = s.state
@@ -230,8 +251,8 @@ export const usePlayerStore = defineStore('player', () => {
         }
       }
 
-      // Track finished naturally (was playing, now stopped)
-      if (prev === 'playing' && s.state === 'stopped') {
+      // Track finished naturally (was playing, now stopped, and not transitioning/loading)
+      if (!s.loading && activeTransitionCount === 0 && !trackChanged && prev === 'playing' && s.state === 'stopped') {
         handleTrackEnded()
       }
     } catch { /* ignore */ }
@@ -302,12 +323,13 @@ export const usePlayerStore = defineStore('player', () => {
 
   let isHandlingEnd = false
   async function handleTrackEnded() {
-    if (isHandlingEnd) return
+    if (isHandlingEnd || activeTransitionCount > 0 || status.value.loading) return
     isHandlingEnd = true
     try {
       if (repeatMode.value === 'one' && status.value.track) {
         // Repeat same song
-        await PlayTrack(status.value.track.infoHash, status.value.track.filePath)
+        const target = status.value.track
+        await withPlaybackTransition(() => PlayTrack(target.infoHash, target.filePath))
         triggerPoll()
       } else if (repeatMode.value === 'all') {
         // Repeat entire playlist (shuffled or sequential)
@@ -342,7 +364,12 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
-  async function play(infoHash: string, filePath: string, queue?: QueueTrack[]) {
+  async function play(
+    infoHash: string,
+    filePath: string,
+    queue?: QueueTrack[],
+    options?: { throwOnError?: boolean }
+  ) {
     if (queue && queue.length > 0) {
       playlist.value = queue
       const idx = queue.findIndex(t => t.filePath === filePath || (t.infoHash === infoHash && t.fileName === filePath))
@@ -365,16 +392,20 @@ export const usePlayerStore = defineStore('player', () => {
       }
     }
     try {
-      await PlayTrack(infoHash, filePath)
+      await withPlaybackTransition(() => PlayTrack(infoHash, filePath))
       triggerPoll()
     } catch (err: any) {
       const msg = err?.message || String(err)
       console.warn('PlayTrack error:', msg)
+      status.value.state = 'stopped'
+      triggerPoll()
+      if (options?.throwOnError) {
+        throw err
+      }
       try {
         const dialog = useDialogStore()
         dialog.toast(msg, 'warning')
       } catch { /* ignore */ }
-      status.value.state = 'stopped'
     }
   }
 
@@ -387,7 +418,7 @@ export const usePlayerStore = defineStore('player', () => {
       }
       currentIndex.value = 0
       const track = playlist.value[0]
-      await PlayTrack(track.infoHash, track.filePath)
+      await withPlaybackTransition(() => PlayTrack(track.infoHash, track.filePath))
       triggerPoll()
       return
     }
@@ -429,7 +460,7 @@ export const usePlayerStore = defineStore('player', () => {
 
     currentIndex.value = nextIdx
     const nextTrack = playlist.value[nextIdx]
-    await PlayTrack(nextTrack.infoHash, nextTrack.filePath)
+    await withPlaybackTransition(() => PlayTrack(nextTrack.infoHash, nextTrack.filePath))
     triggerPoll()
   }
 
@@ -438,7 +469,7 @@ export const usePlayerStore = defineStore('player', () => {
     if (playlist.value.length === 1) {
       currentIndex.value = 0
       const track = playlist.value[0]
-      await PlayTrack(track.infoHash, track.filePath)
+      await withPlaybackTransition(() => PlayTrack(track.infoHash, track.filePath))
       triggerPoll()
       return
     }
@@ -461,7 +492,7 @@ export const usePlayerStore = defineStore('player', () => {
 
     currentIndex.value = prevIdx
     const prevTrack = playlist.value[prevIdx]
-    await PlayTrack(prevTrack.infoHash, prevTrack.filePath)
+    await withPlaybackTransition(() => PlayTrack(prevTrack.infoHash, prevTrack.filePath))
     triggerPoll()
   }
 
@@ -485,7 +516,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   async function stop() {
-    await Stop()
+    await withPlaybackTransition(() => Stop())
     status.value.state = 'stopped'
     status.value.positionSec = 0
     triggerPoll()
@@ -618,7 +649,7 @@ export const usePlayerStore = defineStore('player', () => {
     }
     currentIndex.value = playlistIndex
     try {
-      await PlayTrack(target.infoHash, target.filePath)
+      await withPlaybackTransition(() => PlayTrack(target.infoHash, target.filePath))
       triggerPoll()
     } catch (err: any) {
       console.warn('jumpToQueueIndex error:', err)

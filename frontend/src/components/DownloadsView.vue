@@ -82,6 +82,16 @@ async function openTorrentFolder(infoHash: string) {
   }
 }
 
+async function playTorrentFile(infoHash: string, filePath: string) {
+  const files = downloads.files[infoHash] || []
+  const queue = files.map(f => ({
+    infoHash,
+    filePath: f.path,
+    fileName: f.name
+  }))
+  await player.play(infoHash, filePath, queue.length > 0 ? queue : undefined)
+}
+
 async function openFile(infoHash: string, path: string) {
   try {
     await OpenFileInFolder(infoHash, path)
@@ -342,7 +352,7 @@ async function onDeleteTorrent(d: any) {
             <!-- Actions -->
             <div class="file-actions">
               <!-- Listen (streams or plays local file) -->
-              <button class="ctrl-mini" @click="player.play(d.infoHash, f.path)" :title="t('common.play')">
+              <button class="ctrl-mini" @click="playTorrentFile(d.infoHash, f.path)" :title="t('common.play')">
                 <Play :size="12" :stroke-width="2" fill="currentColor" />
               </button>
               

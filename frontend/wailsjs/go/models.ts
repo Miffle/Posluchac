@@ -30,6 +30,7 @@ export namespace audio {
 	    positionSec: number;
 	    durationSec: number;
 	    volume: number;
+	    loading?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
@@ -42,6 +43,7 @@ export namespace audio {
 	        this.positionSec = source["positionSec"];
 	        this.durationSec = source["durationSec"];
 	        this.volume = source["volume"];
+	        this.loading = source["loading"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
