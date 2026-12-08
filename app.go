@@ -793,6 +793,9 @@ func (a *App) AddFromResult(result search.Result) (string, error) {
 
 // GetProgress returns download/upload progress for all active torrents.
 func (a *App) GetProgress() []torrentpkg.DownloadProgress {
+	if a.engine == nil {
+		return []torrentpkg.DownloadProgress{}
+	}
 	return a.engine.GetProgress()
 }
 
