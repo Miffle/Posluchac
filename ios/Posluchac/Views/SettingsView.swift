@@ -7,7 +7,7 @@ struct SettingsView: View {
     @State private var newSourceUrl = ""
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.1"
     }
 
     var body: some View {
