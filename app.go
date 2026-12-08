@@ -45,6 +45,8 @@ type App struct {
 	scraper      *sources.Scraper
 	searcher     *search.MultiSearcher
 	jackett      *search.JackettManager
+	jackettMu    sync.Mutex
+	jackettErr   error
 	rutracker    *search.RutrackerSearcher
 	lyrics       *lyrics.Client
 	hotkeys      *hotkeys.Manager
@@ -55,6 +57,7 @@ type App struct {
 	readySources    chan struct{}
 	deepLinkMu      sync.Mutex
 	pendingDeepLink string
+	libraryErr      error
 }
 
 func NewApp() *App {
@@ -98,6 +101,7 @@ func (a *App) startup(ctx context.Context) {
 	var err error
 	a.library, err = library.Open(dbPath)
 	if err != nil {
+		a.libraryErr = err
 		fmt.Println("library db error:", err)
 	}
 
@@ -105,6 +109,13 @@ func (a *App) startup(ctx context.Context) {
 	if a.library != nil {
 		_, _ = a.library.AddFolder(dlDir, true)
 		sqlDB = a.library.SQLDB()
+
+		// Initialize Jackett table before background AutoSync starts writing to SQLite
+		a.jackett, a.jackettErr = search.NewJackettManager(sqlDB)
+		if a.jackettErr != nil {
+			fmt.Println("jackett manager error:", a.jackettErr)
+		}
+
 		var sErr error
 		a.sources, sErr = sources.NewManager(sqlDB)
 		if sErr != nil {
@@ -112,11 +123,6 @@ func (a *App) startup(ctx context.Context) {
 		} else {
 			// Start background auto-sync (refreshes stale sources every 24 h).
 			a.sources.StartAutoSync()
-		}
-		var jErr error
-		a.jackett, jErr = search.NewJackettManager(sqlDB)
-		if jErr != nil {
-			fmt.Println("jackett manager error:", jErr)
 		}
 	}
 	a.scraper = sources.NewScraper()
@@ -382,11 +388,11 @@ func (a *App) Search(query string, formatFilter string) []search.Result {
 			scraperResults = a.searcher.Search(a.ctx, scraperQuery, 30)
 		}
 	}()
-	if a.jackett != nil {
+	if jm, _ := a.ensureJackett(); jm != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			jackettResults = a.jackett.SearchAll(a.ctx, scraperQuery, 40)
+			jackettResults = jm.SearchAll(a.ctx, scraperQuery, 40)
 		}()
 	}
 	wg.Wait()
@@ -478,31 +484,57 @@ func (a *App) SyncSources() error {
 	return a.sources.SyncAll()
 }
 
+func (a *App) ensureJackett() (*search.JackettManager, error) {
+	a.jackettMu.Lock()
+	defer a.jackettMu.Unlock()
+
+	if a.jackett != nil {
+		return a.jackett, nil
+	}
+	if a.library == nil {
+		if a.libraryErr != nil {
+			return nil, fmt.Errorf("база данных не открыта: %w", a.libraryErr)
+		}
+		return nil, fmt.Errorf("база данных не инициализирована")
+	}
+	jm, err := search.NewJackettManager(a.library.SQLDB())
+	if err != nil {
+		a.jackettErr = err
+		return nil, fmt.Errorf("Jackett-менеджер не инициализирован: %w", err)
+	}
+	a.jackett = jm
+	a.jackettErr = nil
+	return jm, nil
+}
+
 // AddJackettSource validates and registers a Jackett / Torznab search endpoint.
 func (a *App) AddJackettSource(rawURL, apiKey, name string) (*search.JackettSource, error) {
 	a.waitForSources()
-	if a.jackett == nil {
-		return nil, fmt.Errorf("Jackett-менеджер не инициализирован")
+	jm, err := a.ensureJackett()
+	if err != nil {
+		return nil, err
 	}
-	return a.jackett.AddSource(rawURL, apiKey, name)
+	return jm.AddSource(rawURL, apiKey, name)
 }
 
 // ListJackettSources returns all configured Jackett / Torznab endpoints.
 func (a *App) ListJackettSources() ([]search.JackettSource, error) {
 	a.waitForSources()
-	if a.jackett == nil {
+	jm, err := a.ensureJackett()
+	if err != nil {
 		return nil, nil
 	}
-	return a.jackett.ListSources()
+	return jm.ListSources()
 }
 
 // DeleteJackettSource removes a saved Jackett / Torznab endpoint.
 func (a *App) DeleteJackettSource(id int64) error {
 	a.waitForSources()
-	if a.jackett == nil {
-		return fmt.Errorf("Jackett-менеджер не инициализирован")
+	jm, err := a.ensureJackett()
+	if err != nil {
+		return err
 	}
-	return a.jackett.DeleteSource(id)
+	return jm.DeleteSource(id)
 }
 
 // ScrapeSeederResult is returned per-hash by ScrapeSeeders.

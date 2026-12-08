@@ -58,7 +58,11 @@ func (l *DB) SQLDB() *sql.DB {
 
 // Open opens (or creates) the library database at the given path.
 func Open(path string) (*DB, error) {
-	db, err := sql.Open("sqlite", path)
+	dsn := path
+	if path != ":memory:" && !strings.Contains(path, "?") {
+		dsn = path + "?_pragma=busy_timeout(10000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	}
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open library db: %w", err)
 	}

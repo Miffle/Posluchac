@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -249,5 +251,51 @@ func TestResolveTorrentURL_MagnetRedirectAndBytes(t *testing.T) {
 	}
 	if mag != "" || len(data) == 0 {
 		t.Fatalf("expected torrent bytes, got mag=%q len=%d", mag, len(data))
+	}
+}
+
+func TestLiveJackettFromEnv(t *testing.T) {
+	rawURL := os.Getenv("JACKETT_LIVE_URL")
+	apiKey := os.Getenv("JACKETT_LIVE_KEY")
+	if rawURL == "" {
+		t.Skip("JACKETT_LIVE_URL not set")
+	}
+
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	jm, err := NewJackettManager(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	src, err := jm.AddSource(rawURL, apiKey, "")
+	if err != nil {
+		t.Fatalf("AddSource failed: %v", err)
+	}
+	t.Logf("AddSource OK: id=%d name=%q url=%q", src.ID, src.Name, src.URL)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	res := jm.SearchAll(ctx, "Pink Floyd", 10)
+	t.Logf("SearchAll count=%d", len(res))
+	if len(res) == 0 {
+		t.Fatalf("expected at least 1 search result from Jackett")
+	}
+	for i := 0; i < len(res) && i < 3; i++ {
+		r := res[i]
+		t.Logf("  [%d] title=%q source=%q size=%q seeds=%d leech=%d cat=%q hasMagnet=%v hasTorrentURL=%v",
+			i, r.Title, r.Source, r.Size, r.Seeders, r.Leechers, r.Category, r.MagnetURI != "", r.TorrentURL != "")
+	}
+	if res[0].MagnetURI == "" && res[0].TorrentURL != "" {
+		mag, data, err := ResolveTorrentURL(ctx, res[0].TorrentURL)
+		if err != nil {
+			t.Fatalf("ResolveTorrentURL failed: %v", err)
+		}
+		t.Logf("ResolveTorrentURL OK: magnet=%v torrentBytes=%d", mag != "", len(data))
 	}
 }
