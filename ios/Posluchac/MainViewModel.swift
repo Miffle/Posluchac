@@ -7,6 +7,7 @@ enum MainTab: Hashable {
     case search
     case downloads
     case remote
+    case settings
 }
 
 struct UpdateInfo: Identifiable {
@@ -51,10 +52,21 @@ final class MainViewModel: ObservableObject {
     @Published var remoteError: String? = nil
     @Published var remoteStatus: RemoteStatus? = nil
 
-    // Updater
+    // Updater & Localization
     @Published var updateInfo: UpdateInfo? = nil
     @Published var downloadedUpdateIpa: IdentifiableURL? = nil
+    @Published var isCheckingUpdates: Bool = false
     @Published var betaUpdatesEnabled: Bool = UserDefaults.standard.bool(forKey: "beta_updates_enabled")
+    @Published var language: AppLanguage = AppLanguage.fromCode(UserDefaults.standard.string(forKey: "app_language"))
+
+    var s: AppStrings {
+        language == .en ? .en : .ru
+    }
+
+    func setLanguage(_ lang: AppLanguage) {
+        language = lang
+        UserDefaults.standard.set(lang.rawValue, forKey: "app_language")
+    }
 
     func setBetaUpdatesEnabled(_ enabled: Bool) {
         betaUpdatesEnabled = enabled
@@ -94,7 +106,7 @@ final class MainViewModel: ObservableObject {
 
         isCoreAvailable = GoCoreBridge.shared.isAvailable
         if !err.isEmpty && isCoreAvailable {
-            statusBanner = "Ошибка ядра: \(err)"
+            statusBanner = s.coreError(err)
         }
         if isCoreAvailable {
             await loadSources()
@@ -112,7 +124,7 @@ final class MainViewModel: ObservableObject {
         let err = await Task.detached { GoCoreBridge.shared.addSource(url: trimmed) }.value
         if err.isEmpty {
             await loadSources()
-            statusBanner = "Источник добавлен"
+            statusBanner = s.sourceAdded
         } else {
             statusBanner = err
         }
@@ -131,7 +143,7 @@ final class MainViewModel: ObservableObject {
         let err = await Task.detached { GoCoreBridge.shared.syncSources() }.value
         if err.isEmpty {
             await loadSources()
-            statusBanner = "Источники обновлены"
+            statusBanner = s.sourcesUpdated
         } else {
             statusBanner = err
         }
@@ -150,7 +162,7 @@ final class MainViewModel: ObservableObject {
     }
 
     func prepareTorrent(magnetUri: String, title: String) async {
-        statusBanner = "Получение метаданных торрента..."
+        statusBanner = s.fetchingMetadata
         let pending = await Task.detached {
             GoCoreBridge.shared.addFromResultPending(magnetUri: magnetUri, title: title)
         }.value
@@ -234,7 +246,7 @@ final class MainViewModel: ObservableObject {
                     await self.refreshLibrary()
                     await MainActor.run {
                         self.completingInfoHashes.remove(item.infoHash)
-                        self.statusBanner = "Загрузка завершена: \(item.name)"
+                        self.statusBanner = self.s.downloadCompleted(item.name)
                     }
                     await self.pollDownloadsOnce()
                 }
@@ -295,7 +307,7 @@ final class MainViewModel: ObservableObject {
     func addTrackToPlaylist(playlistName: String, trackId: String) async {
         let updated = LibraryRepository.shared.addTrackToPlaylist(playlistName: playlistName, trackId: trackId)
         library = updated
-        statusBanner = "Добавлено в «\(playlistName)»"
+        statusBanner = s.addedToPlaylist(playlistName)
     }
 
     // MARK: - LAN Remote
@@ -310,7 +322,7 @@ final class MainViewModel: ObservableObject {
     func connectRemote(host: String, port: Int, pin: String) {
         let cleanHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanHost.isEmpty else {
-            remoteError = "Введите IP-адрес ПК"
+            remoteError = s.enterPcIpError
             return
         }
         remoteHost = cleanHost
@@ -333,7 +345,11 @@ final class MainViewModel: ObservableObject {
             onClosed: { [weak self] err in
                 self?.isRemoteConnected = false
                 if let err, !err.isEmpty {
-                    self?.remoteError = err
+                    if err == "INVALID_HOST" {
+                        self?.remoteError = self?.s.invalidPcHostError
+                    } else {
+                        self?.remoteError = err
+                    }
                 }
             }
         )
@@ -365,7 +381,10 @@ final class MainViewModel: ObservableObject {
 
     // MARK: - Auto-Updater (GitHub Releases .ipa)
 
-    func checkForUpdates() async {
+    func checkForUpdates(manual: Bool = false) async {
+        if isCheckingUpdates { return }
+        isCheckingUpdates = true
+        defer { isCheckingUpdates = false }
         let urlString = betaUpdatesEnabled
             ? "https://api.github.com/repos/Miffle/Posluchac/releases?per_page=10"
             : "https://api.github.com/repos/Miffle/Posluchac/releases/latest"
@@ -374,27 +393,47 @@ final class MainViewModel: ObservableObject {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { return }
+            guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
+                if manual {
+                    statusBanner = s.checkUpdateError("HTTP \((resp as? HTTPURLResponse)?.statusCode ?? 0)")
+                }
+                return
+            }
             let release: GitHubRelease
             if betaUpdatesEnabled {
                 let list = try JSONDecoder().decode([GitHubRelease].self, from: data)
-                guard let first = list.first(where: { !($0.draft ?? false) }) else { return }
+                guard let first = list.first(where: { !($0.draft ?? false) }) else {
+                    if manual {
+                        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.2"
+                        statusBanner = s.latestVersionMsg(currentVersion)
+                    }
+                    return
+                }
                 release = first
             } else {
                 release = try JSONDecoder().decode(GitHubRelease.self, from: data)
             }
             let remoteVersion = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-            let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.6.1"
-            guard isVersionNewer(remoteVersion, than: currentVersion) else { return }
+            let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.2"
+            guard isVersionNewer(remoteVersion, than: currentVersion) else {
+                if manual {
+                    statusBanner = s.latestVersionMsg(currentVersion)
+                }
+                return
+            }
             if let ipaAsset = release.assets.first(where: { $0.name.lowercased().hasSuffix(".ipa") }) {
                 updateInfo = UpdateInfo(
                     version: remoteVersion,
                     downloadUrl: ipaAsset.browser_download_url,
                     notes: release.body ?? ""
                 )
+            } else if manual {
+                statusBanner = s.latestVersionMsg(currentVersion)
             }
         } catch {
-            // Silent fail for offline usage
+            if manual {
+                statusBanner = s.checkUpdateError(error.localizedDescription)
+            }
         }
     }
 
@@ -414,21 +453,21 @@ final class MainViewModel: ObservableObject {
 
     func downloadUpdateIpa(_ info: UpdateInfo) async {
         guard let url = URL(string: info.downloadUrl) else { return }
-        statusBanner = "Скачивание Posluchac v\(info.version)..."
+        statusBanner = s.downloadingVersion(info.version)
         do {
             let (tempURL, resp) = try await URLSession.shared.download(from: url)
             if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                statusBanner = "Ошибка загрузки: HTTP \(http.statusCode)"
+                statusBanner = s.downloadError("HTTP \(http.statusCode)")
                 return
             }
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             let dest = docs.appendingPathComponent("Posluchac-v\(info.version).ipa")
             try? FileManager.default.removeItem(at: dest)
             try FileManager.default.moveItem(at: tempURL, to: dest)
-            statusBanner = "Сохранено в Файлы: Posluchac-v\(info.version).ipa"
+            statusBanner = s.savedToFiles(info.version)
             downloadedUpdateIpa = IdentifiableURL(url: dest)
         } catch {
-            statusBanner = "Ошибка загрузки: \(error.localizedDescription)"
+            statusBanner = s.downloadError(error.localizedDescription)
         }
     }
 
@@ -451,7 +490,7 @@ final class MainViewModel: ObservableObject {
             GoCoreBridge.shared.downloadSharedTrack(rawURL: raw)
         }.value
         if let err {
-            statusBanner = "Ошибка ссылки: \(err)"
+            statusBanner = s.shareLinkError(err)
         } else {
             await pollDownloadsOnce()
         }

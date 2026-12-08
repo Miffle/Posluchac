@@ -40,27 +40,33 @@ private struct MainContentView: View {
             TabView(selection: $vm.activeTab) {
                 LibraryView(vm: vm, player: player)
                     .tabItem {
-                        Label("Медиатека", systemImage: "music.note.house")
+                        Label(vm.s.tabLibrary, systemImage: "music.note.house")
                     }
                     .tag(MainTab.library)
 
                 SearchView(vm: vm)
                     .tabItem {
-                        Label("Поиск", systemImage: "magnifyingglass")
+                        Label(vm.s.tabSearch, systemImage: "magnifyingglass")
                     }
                     .tag(MainTab.search)
 
                 DownloadsView(vm: vm)
                     .tabItem {
-                        Label("Загрузки", systemImage: "arrow.down.circle")
+                        Label(vm.s.tabDownloads, systemImage: "arrow.down.circle")
                     }
                     .tag(MainTab.downloads)
 
                 RemoteView(vm: vm)
                     .tabItem {
-                        Label("Пульт ПК", systemImage: "desktopcomputer")
+                        Label(vm.s.tabRemote, systemImage: "desktopcomputer")
                     }
                     .tag(MainTab.remote)
+
+                SettingsView(vm: vm)
+                    .tabItem {
+                        Label(vm.s.tabSettings, systemImage: "gearshape")
+                    }
+                    .tag(MainTab.settings)
             }
             .accentColor(PosluchacColors.accentAmber)
 
@@ -86,7 +92,7 @@ private struct MainContentView: View {
                 }
 
                 if let track = player.currentTrack {
-                    MiniPlayerBar(track: track, player: player) {
+                    MiniPlayerBar(track: track, unknownArtist: vm.s.unknownArtist, player: player) {
                         vm.isFullPlayerPresented = true
                     }
                     .padding(.horizontal, 10)
@@ -101,7 +107,7 @@ private struct MainContentView: View {
             ShareSheet(activityItems: [item.url])
         }
         .alert(
-            "Доступно обновление \(vm.updateInfo?.version ?? "")",
+            vm.s.updateAvailableTitle(vm.updateInfo?.version ?? ""),
             isPresented: Binding(
                 get: { vm.updateInfo != nil },
                 set: { if !$0 { vm.updateInfo = nil } }
@@ -109,16 +115,16 @@ private struct MainContentView: View {
             presenting: vm.updateInfo
         ) { info in
             if vm.isTrollStoreAvailable {
-                Button("Установить через TrollStore") {
+                Button(vm.s.installViaTrollStore) {
                     vm.openUpdateInTrollStore(info)
                 }
             }
-            Button("Скачать .ipa") {
+            Button(vm.s.downloadIpa) {
                 Task { await vm.downloadUpdateIpa(info) }
             }
-            Button("Позже", role: .cancel) {}
+            Button(vm.s.laterBtn, role: .cancel) {}
         } message: { info in
-            Text(info.notes.isEmpty ? "Доступна новая версия Posluchac для iOS." : info.notes)
+            Text(info.notes.isEmpty ? vm.s.updateFallbackNotes : info.notes)
         }
     }
 }
@@ -140,6 +146,7 @@ private struct ShareSheet: UIViewControllerRepresentable {
 
 private struct MiniPlayerBar: View {
     let track: LocalTrack
+    let unknownArtist: String
     @ObservedObject var player: AudioPlayerService
     let onTap: () -> Void
 
@@ -164,7 +171,7 @@ private struct MiniPlayerBar: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(PosluchacColors.textPrimary)
                             .lineLimit(1)
-                        Text(track.artist.isEmpty ? "Неизвестный исполнитель" : track.artist)
+                        Text(track.artist.isEmpty ? unknownArtist : track.artist)
                             .font(.system(size: 12))
                             .foregroundColor(PosluchacColors.textSecondary)
                             .lineLimit(1)

@@ -112,7 +112,7 @@ final class LanRemoteClient: NSObject, URLSessionWebSocketDelegate {
 
         let encodedPin = pin.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? pin
         guard let url = URL(string: "ws://\(host):\(port)/api/remote/ws?pin=\(encodedPin)") else {
-            onClosed("Некорректный адрес ПК")
+            onClosed("INVALID_HOST")
             return
         }
 
