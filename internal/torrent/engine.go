@@ -21,6 +21,7 @@ import (
 	"github.com/anacrolix/torrent"
 	"github.com/anacrolix/torrent/metainfo"
 	"github.com/anacrolix/torrent/storage"
+	"github.com/user/torrent-player/internal/logger"
 	"golang.org/x/time/rate"
 )
 
@@ -81,7 +82,8 @@ var defaultPublicTrackers = [][]string{
 	{"udp://exodus.desync.com:6969/announce"},
 	{"udp://open.demonii.com:1337/announce"},
 	{"udp://tracker.openbittorrent.com:6969/announce"},
-	{"http://tracker.openbittorrent.com:80/announce"},
+	{"http://tracker.opentrackr.org:1337/announce"},
+	{"https://tracker.tamersunion.org:443/announce"},
 }
 
 func injectPublicTrackers(spec *torrent.TorrentSpec) {
@@ -120,6 +122,10 @@ type Engine struct {
 	uploadLimitKBps   int
 	cacheLimitMB      int
 	cacheMu           sync.Mutex
+	exportingMu       sync.Mutex
+	exportingFiles    map[string]bool
+	lastDiagLogAt     time.Time
+	lastFullDiagLogAt time.Time
 	dhtNodesMu        *sync.Mutex
 	dhtNodes          map[string]struct{}
 	dhtStopCh         chan struct{}
@@ -168,6 +174,14 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		return true
 	}
 	cfg.DisablePEX = false
+	cfg.DisableUTP = true // Pure-Go uTP (-tags disable_libutp) uses a global mutex and small windows; use TCP for peer data while keeping UDP for DHT/trackers.
+	cfg.EstablishedConnsPerTorrent = 80
+	cfg.HalfOpenConnsPerTorrent = 40
+	cfg.TotalHalfOpenConns = 150
+	cfg.MaxAllocPeerRequestDataPerConn = 4 << 20 // 4 MB pipelined in-flight requests per peer
+	cfg.MaxUnverifiedBytes = 128 << 20
+	cfg.PieceHashersPerTorrent = 4
+	cfg.DialRateLimiter = rate.NewLimiter(40, 40)
 	cfg.Seed = !noUpload
 	cfg.NoUpload = noUpload
 	cfg.DownloadRateLimiter = downloadLimiter
@@ -192,6 +206,7 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		db:              db,
 		downloadLimiter: downloadLimiter,
 		uploadLimiter:   uploadLimiter,
+		exportingFiles:  make(map[string]bool),
 		dhtNodes:        dhtNodesMap,
 		dhtNodesMu:      dhtNodesMu,
 		dhtStopCh:       make(chan struct{}),
@@ -205,6 +220,9 @@ func NewEngineWithOptions(cacheDir, exportDir string, db *sql.DB, noUpload bool)
 		e.restoreSpeedLimits()
 		e.restoreCacheLimit()
 	}
+
+	logger.Info("torrent", "engine started: listenPort=%d disableUTP=%v noUpload=%v maxAllocPerConn=%d conns=%d halfOpen=%d dlLimit=%dKB/s ulLimit=%dKB/s",
+		client.LocalPort(), cfg.DisableUTP, noUpload, cfg.MaxAllocPeerRequestDataPerConn, cfg.EstablishedConnsPerTorrent, cfg.HalfOpenConnsPerTorrent, e.downloadLimitKBps, e.uploadLimitKBps)
 
 	return e, nil
 }
@@ -553,10 +571,12 @@ func (e *Engine) saveTorrentMetainfo(t *torrent.Torrent) {
 
 // syncExportToCache ensures that any completed files that exist in exportDir are also present in cacheDir,
 // using hard links (or copies) so anacrolix/torrent can verify and seed existing pieces.
-func (e *Engine) syncExportToCache(t *torrent.Torrent) {
+// Returns true if at least one file was imported into cacheDir.
+func (e *Engine) syncExportToCache(t *torrent.Torrent) bool {
 	if t == nil || t.Info() == nil {
-		return
+		return false
 	}
+	imported := false
 	for _, f := range t.Files() {
 		fLen := f.Length()
 		if fLen <= 0 {
@@ -572,10 +592,15 @@ func (e *Engine) syncExportToCache(t *torrent.Torrent) {
 			(exportErr == nil && exportFi.Size() >= fLen) {
 			_ = os.MkdirAll(filepath.Dir(dstInCache), 0o755)
 			if err := os.Link(srcInExport, dstInCache); err != nil {
-				_ = copyFile(srcInExport, dstInCache)
+				if copyErr := copyFile(srcInExport, dstInCache); copyErr == nil {
+					imported = true
+				}
+			} else {
+				imported = true
 			}
 		}
 	}
+	return imported
 }
 
 func (e *Engine) restoreTorrents() {
@@ -741,10 +766,18 @@ func (e *Engine) AddMagnetPending(magnetURI string) (string, []FileInfo, error) 
 	select {
 	case <-t.GotInfo():
 	case <-time.After(35 * time.Second):
+		st := t.Stats()
+		logger.Warn("torrent", "AddMagnetPending metadata timeout for %s (peers total=%d active=%d halfOpen=%d)", infoHash, st.TotalPeers, st.ActivePeers, st.HalfOpenPeers)
 		if !exists {
 			t.Drop()
 		}
 		return "", nil, fmt.Errorf("таймаут получения списка файлов (нет активных пиров для передачи метаданных)")
+	}
+
+	info := t.Info()
+	if info != nil {
+		logger.Debug("torrent", "AddMagnetPending got info: %s (%q) files=%d pieces=%d pieceLen=%d",
+			t.InfoHash().HexString(), t.Name(), len(t.Files()), t.NumPieces(), info.PieceLength)
 	}
 
 	e.saveTorrentMetainfo(t)
@@ -799,8 +832,13 @@ func (e *Engine) AddTorrentFilePending(filePath string) (string, []FileInfo, err
 	select {
 	case <-t.GotInfo():
 	case <-time.After(15 * time.Second):
+		logger.Warn("torrent", "AddTorrentFilePending GotInfo timeout for %s", infoHash)
 		t.Drop()
 		return "", nil, fmt.Errorf("таймаут чтения .torrent")
+	}
+	if info := t.Info(); info != nil {
+		logger.Debug("torrent", "AddTorrentFilePending got info: %s (%q) files=%d pieces=%d pieceLen=%d",
+			t.InfoHash().HexString(), t.Name(), len(t.Files()), t.NumPieces(), info.PieceLength)
 	}
 
 	t.CancelPieces(0, t.NumPieces())
@@ -871,15 +909,21 @@ func (e *Engine) DownloadSelectedFiles(infoHash string, selectedPaths []string) 
 		}
 		e.torrents[infoHash] = mt
 	} else {
-		// Merge newly selected paths with existing ones so earlier songs are not lost!
-		existingSet := make(map[string]bool, len(mt.SelectedPaths)*2)
-		for _, p := range mt.SelectedPaths {
-			existingSet[p] = true
-			existingSet[normalizeRelPath(p)] = true
-		}
-		for _, p := range selectedPaths {
-			if !existingSet[p] && !existingSet[normalizeRelPath(p)] {
-				mt.SelectedPaths = append(mt.SelectedPaths, p)
+		if len(selectedPaths) == 0 {
+			// User explicitly clicked "Download All" on an already-managed partial torrent
+			mt.SelectedPaths = nil
+			mt.DownloadAll = true
+		} else if !mt.DownloadAll {
+			// Merge newly selected paths with existing ones so earlier songs are not lost!
+			existingSet := make(map[string]bool, len(mt.SelectedPaths)*2)
+			for _, p := range mt.SelectedPaths {
+				existingSet[p] = true
+				existingSet[normalizeRelPath(p)] = true
+			}
+			for _, p := range selectedPaths {
+				if !existingSet[p] && !existingSet[normalizeRelPath(p)] {
+					mt.SelectedPaths = append(mt.SelectedPaths, p)
+				}
 			}
 		}
 		mt.AddedAt = time.Now()
@@ -892,11 +936,12 @@ func (e *Engine) DownloadSelectedFiles(infoHash string, selectedPaths []string) 
 	mt.T.AllowDataUpload()
 	mt.T.AddTrackers(defaultPublicTrackers)
 
-	// Sync any already downloaded files from export to cache and verify pieces
-	e.syncExportToCache(mt.T)
-	mt.T.VerifyData()
+	// Sync any already downloaded files from export to cache and verify pieces only if imported
+	if e.syncExportToCache(mt.T) {
+		mt.T.VerifyData()
+	}
 
-	isDownloadAll := len(selectedPaths) == 0 && len(mt.SelectedPaths) == 0
+	isDownloadAll := mt.DownloadAll || (len(selectedPaths) == 0 && len(mt.SelectedPaths) == 0)
 	mt.DownloadAll = isDownloadAll
 
 	selected := make(map[string]bool, len(mt.SelectedPaths)*3)
@@ -950,6 +995,8 @@ func (e *Engine) DownloadSelectedFiles(infoHash string, selectedPaths []string) 
 	e.mu.Unlock()
 
 	e.saveTorrent(infoHash, mt.Name, mt.MagnetURI, mt.SelectedPaths, StateDownloading)
+	logger.Info("torrent", "DownloadSelectedFiles: %s (%q) selected=%d downloadAll=%v dlLimit=%dKB/s",
+		infoHash, mt.Name, len(mt.SelectedPaths), isDownloadAll, e.downloadLimitKBps)
 
 	return nil
 }
@@ -964,7 +1011,7 @@ func (e *Engine) buildFileList(t *torrent.Torrent, infoHash string, audioOnly bo
 
 	isSelective := false
 	selectedMap := make(map[string]bool)
-	if mt != nil && len(mt.SelectedPaths) > 0 {
+	if mt != nil && !mt.DownloadAll && len(mt.SelectedPaths) > 0 {
 		isSelective = true
 		for _, p := range mt.SelectedPaths {
 			normP := normalizeRelPath(p)
@@ -1167,30 +1214,72 @@ func (e *Engine) OpenFileReader(infoHash, fileName string) (io.ReadSeekCloser, e
 	normTarget := normalizeRelPath(fileName)
 	baseTarget := filepath.Base(normTarget)
 
+	var targetFile *torrent.File
 	for _, f := range t.Files() {
 		fNorm := normalizeRelPath(f.Path())
-		fBase := filepath.Base(fNorm)
-
-		if fNorm == normTarget || fBase == baseTarget || f.Path() == fileName || filepath.Base(f.Path()) == fileName {
-			f.SetPriority(torrent.PiecePriorityNormal)
-			f.Download()
-
-			begin := f.BeginPieceIndex()
-			end := f.EndPieceIndex()
-
-			// Prioritize the initial audio chunks aggressively with PiecePriorityNow
-			for i := begin; i < end && i < begin+8; i++ {
-				t.Piece(i).SetPriority(torrent.PiecePriorityNow)
+		if fNorm == normTarget || f.Path() == fileName {
+			targetFile = f
+			break
+		}
+	}
+	if targetFile == nil {
+		for _, f := range t.Files() {
+			fNorm := normalizeRelPath(f.Path())
+			fBase := filepath.Base(fNorm)
+			if fBase == baseTarget || filepath.Base(f.Path()) == fileName {
+				targetFile = f
+				break
 			}
+		}
+	}
+	if targetFile == nil {
+		return nil, fmt.Errorf("file %q not found in torrent %s", fileName, infoHash)
+	}
 
-			r := f.NewReader()
-			r.SetResponsive()
-			r.SetReadahead(2 * 1024 * 1024)
-			return r, nil
+	// If this is a preview-only pending torrent, stop downloading any previously previewed track
+	// so peer bandwidth focuses exclusively on the active track.
+	e.mu.RLock()
+	_, isManaged := e.torrents[infoHashLower]
+	if !isManaged {
+		_, isManaged = e.torrents[infoHashUpper]
+	}
+	if !isManaged {
+		_, isManaged = e.torrents[infoHash]
+	}
+	e.mu.RUnlock()
+	if !isManaged {
+		for _, f := range t.Files() {
+			if f != targetFile && f.BytesCompleted() < f.Length() {
+				f.SetPriority(torrent.PiecePriorityNone)
+			}
 		}
 	}
 
-	return nil, fmt.Errorf("file %q not found in torrent %s", fileName, infoHash)
+	targetFile.SetPriority(torrent.PiecePriorityHigh)
+	t.DownloadPieces(targetFile.BeginPieceIndex(), targetFile.EndPieceIndex())
+	targetFile.Download()
+
+	begin := targetFile.BeginPieceIndex()
+	end := targetFile.EndPieceIndex()
+
+	// Prioritize initial audio chunks (headers/tags) AND the final piece (seek tables/VBR/ID3v1)
+	for i := begin; i < end && i < begin+4; i++ {
+		t.Piece(i).SetPriority(torrent.PiecePriorityNow)
+	}
+	if end > begin {
+		t.Piece(end - 1).SetPriority(torrent.PiecePriorityNow)
+	}
+
+	readahead := int64(8 * 1024 * 1024)
+	if fLen := targetFile.Length(); fLen > 0 && fLen < readahead {
+		readahead = fLen
+	}
+	r := targetFile.NewReader()
+	r.SetResponsive()
+	r.SetReadahead(readahead)
+	logger.Debug("torrent", "OpenFileReader: hash=%s file=%q size=%d pieces=[%d..%d) readahead=%d managed=%v",
+		infoHash, targetFile.Path(), targetFile.Length(), begin, end, readahead, isManaged)
+	return r, nil
 }
 
 // ExportStreamedFile ensures that a specific file from a torrent is completely downloaded
@@ -1302,6 +1391,13 @@ func (e *Engine) ExportStreamedFile(infoHash, fileName, destDir string, timeout 
 // GetProgress returns download/upload progress accurately calculated for selected files,
 // and automatically exports completed selected files to the user's Music/TorrentPlayer directory.
 func (e *Engine) GetProgress() []DownloadProgress {
+	var emitFullDiag bool
+	defer func() {
+		if emitFullDiag {
+			logger.Debug("torrent-peers", "\n%s", e.DiagnosticStatus())
+		}
+	}()
+
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -1395,7 +1491,7 @@ func (e *Engine) GetProgress() []DownloadProgress {
 		var downloaded int64
 
 		isDownloadAll := mt.DownloadAll
-		if len(mt.SelectedPaths) > 0 {
+		if !isDownloadAll && len(mt.SelectedPaths) > 0 {
 			isDownloadAll = false
 		}
 
@@ -1448,14 +1544,27 @@ func (e *Engine) GetProgress() []DownloadProgress {
 
 				downloaded += fComp
 
-				// If 100% complete in cache, export it asynchronously
+				// If 100% complete in cache, export it asynchronously (guarded against duplicate copies)
 				if f.BytesCompleted() == fLen && fLen > 0 {
 					if fi, statErr := os.Stat(dst); os.IsNotExist(statErr) || (statErr == nil && fi.Size() < fLen) {
 						src := filepath.Join(e.cacheDir, f.Path())
 						if srcFi, srcErr := os.Stat(src); srcErr == nil && srcFi.Size() >= fLen {
-							go func(s, d string) {
-								_ = copyFile(s, d)
-							}(src, dst)
+							e.exportingMu.Lock()
+							alreadyExporting := e.exportingFiles[dst]
+							if !alreadyExporting {
+								e.exportingFiles[dst] = true
+							}
+							e.exportingMu.Unlock()
+							if !alreadyExporting {
+								go func(s, d string) {
+									defer func() {
+										e.exportingMu.Lock()
+										delete(e.exportingFiles, d)
+										e.exportingMu.Unlock()
+									}()
+									_ = copyFile(s, d)
+								}(src, dst)
+							}
 						}
 					}
 				}
@@ -1516,6 +1625,28 @@ func (e *Engine) GetProgress() []DownloadProgress {
 			DownloadLimitKBps: e.downloadLimitKBps,
 			UploadLimitKBps:   e.uploadLimitKBps,
 		})
+	}
+
+	if logger.IsDevMode() && len(result) > 0 && now.Sub(e.lastDiagLogAt) >= 5*time.Second {
+		e.lastDiagLogAt = now
+		hasDownloading := false
+		for _, mt := range e.torrents {
+			if mt.T == nil || mt.State == StatePaused {
+				continue
+			}
+			st := mt.T.Stats()
+			if mt.State == StateDownloading || mt.downloadSpeed > 0 {
+				hasDownloading = true
+				logger.Debug("torrent-stat", "%s (%q) state=%s dl=%.1fKB/s ul=%.1fKB/s seeds=%d active=%d halfOpen=%d pending=%d total=%d chunks=%d/%d/%d bytesRead=%d",
+					mt.InfoHash[:8], mt.Name, mt.State, mt.downloadSpeed/1024, mt.uploadSpeed/1024,
+					st.ConnectedSeeders, st.ActivePeers, st.HalfOpenPeers, st.PendingPeers, st.TotalPeers,
+					st.ChunksReadUseful.Int64(), st.ChunksRead.Int64(), st.ChunksWritten.Int64(), st.BytesReadData.Int64())
+			}
+		}
+		if hasDownloading && now.Sub(e.lastFullDiagLogAt) >= 15*time.Second {
+			e.lastFullDiagLogAt = now
+			emitFullDiag = true
+		}
 	}
 
 	// Stable deterministic sorting: newest first (AddedAt DESC), tie-breaker by InfoHash
@@ -1969,6 +2100,21 @@ type FileInfo struct {
 	PercentDone    float64 `json:"percentDone"`
 	IsSelected     bool    `json:"isSelected"`
 	IsComplete     bool    `json:"isComplete"`
+}
+
+// DiagnosticStatus returns a human-readable snapshot of the torrent client, active peers, and queues.
+func (e *Engine) DiagnosticStatus() string {
+	if e == nil || e.client == nil {
+		return "torrent engine not initialized"
+	}
+	var sb strings.Builder
+	e.client.WriteStatus(&sb)
+	out := sb.String()
+	const maxDiagBytes = 16 * 1024
+	if len(out) > maxDiagBytes {
+		out = out[:maxDiagBytes] + "\n... [truncated]"
+	}
+	return out
 }
 
 // isAudioFile returns true if the file extension is a common audio format.

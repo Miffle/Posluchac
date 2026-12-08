@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/user/torrent-player/internal/logger"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -17,8 +18,28 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+func isDevFlag(args []string) bool {
+	for _, arg := range args {
+		a := strings.ToLower(strings.TrimSpace(arg))
+		if a == "--dev" || a == "-dev" {
+			return true
+		}
+	}
+	return false
+}
+
 func main() {
+	devLaunch := isDevFlag(os.Args[1:])
+	if devLaunch {
+		logger.AttachParentConsole()
+		logger.SetEchoStdout(true)
+		logger.SetDevMode(true)
+	}
+
 	app := NewApp()
+	if devLaunch {
+		app.SetDevMode(true)
+	}
 	for _, arg := range os.Args[1:] {
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(arg)), "posluchac://") {
 			app.SetInitialDeepLink(arg)
@@ -36,6 +57,11 @@ func main() {
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "posluchac-music-player-single-instance-lock",
 			OnSecondInstanceLaunch: func(secondInstanceData options.SecondInstanceData) {
+				if isDevFlag(secondInstanceData.Args) {
+					logger.AttachParentConsole()
+					logger.SetEchoStdout(true)
+					app.SetDevMode(true)
+				}
 				app.showMainWindow()
 				for _, arg := range secondInstanceData.Args {
 					if strings.HasPrefix(strings.ToLower(strings.TrimSpace(arg)), "posluchac://") {

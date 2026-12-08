@@ -7,12 +7,15 @@ import {sources} from '../models';
 import {updater} from '../models';
 import {torrent} from '../models';
 import {lan} from '../models';
+import {logger} from '../models';
 import {lyrics} from '../models';
 import {audio} from '../models';
 
 export function AddFromResult(arg1:search.Result):Promise<string>;
 
 export function AddFromResultPending(arg1:search.Result):Promise<main.PendingTorrent>;
+
+export function AddJackettSource(arg1:string,arg2:string,arg3:string):Promise<search.JackettSource>;
 
 export function AddLibraryFolder(arg1:string):Promise<library.Folder>;
 
@@ -36,11 +39,15 @@ export function CheckForUpdates():Promise<updater.UpdateInfo>;
 
 export function ChooseLibraryFolderDialog():Promise<string>;
 
+export function ClearLogs():Promise<void>;
+
 export function ClearTorrentCache():Promise<number>;
 
 export function ConsumePendingDeepLink():Promise<boolean>;
 
 export function CreatePlaylist(arg1:string):Promise<number>;
+
+export function DeleteJackettSource(arg1:number):Promise<void>;
 
 export function DeleteLibraryTrack(arg1:number,arg2:boolean):Promise<void>;
 
@@ -51,6 +58,8 @@ export function DeleteSource(arg1:number):Promise<void>;
 export function DownloadSelectedFiles(arg1:string,arg2:Array<string>):Promise<void>;
 
 export function EmitMediaAction(arg1:string):Promise<void>;
+
+export function ExportDiagnosticReport():Promise<string>;
 
 export function ExportPlaylist(arg1:number):Promise<string>;
 
@@ -76,6 +85,8 @@ export function GetLibrary():Promise<Array<library.Track>>;
 
 export function GetLibraryFolders():Promise<Array<library.Folder>>;
 
+export function GetLogs(arg1:number):Promise<Array<logger.Entry>>;
+
 export function GetLyrics(arg1:string,arg2:string,arg3:string,arg4:number,arg5:string,arg6:boolean):Promise<lyrics.Result>;
 
 export function GetPlaylistTracks(arg1:number):Promise<Array<library.Track>>;
@@ -100,11 +111,17 @@ export function ImportTrackToLibrary(arg1:string,arg2:string):Promise<library.Tr
 
 export function IsCurrentTrackSaved():Promise<boolean>;
 
+export function IsDevMode():Promise<boolean>;
+
+export function ListJackettSources():Promise<Array<search.JackettSource>>;
+
 export function ListPlaylists():Promise<Array<library.Playlist>>;
 
 export function ListSources():Promise<Array<sources.Source>>;
 
 export function ListTorrentFiles(arg1:string):Promise<Array<torrent.FileInfo>>;
+
+export function LogFrontend(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function LoginRutracker(arg1:string,arg2:string):Promise<void>;
 
@@ -113,6 +130,8 @@ export function OpenDownloadFolder():Promise<void>;
 export function OpenExternalURL(arg1:string):Promise<void>;
 
 export function OpenFileInFolder(arg1:string,arg2:string):Promise<void>;
+
+export function OpenLogsFolder():Promise<void>;
 
 export function Pause():Promise<void>;
 
@@ -153,6 +172,8 @@ export function SetAutoStart(arg1:boolean):Promise<void>;
 export function SetBetaUpdatesEnabled(arg1:boolean):Promise<void>;
 
 export function SetCacheLimitMB(arg1:number):Promise<void>;
+
+export function SetDevMode(arg1:boolean):Promise<void>;
 
 export function SetDiscordRPCEnabled(arg1:boolean):Promise<void>;
 

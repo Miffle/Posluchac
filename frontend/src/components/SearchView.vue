@@ -293,6 +293,7 @@ async function openFileSelector(result: SearchResult) {
 }
 
 function closeFilePicker() {
+  streamingPath.value = ''
   if (pendingInfoHash.value) {
     downloadsStore.cancelPendingTorrent(pendingInfoHash.value)
     pendingInfoHash.value = ''
@@ -589,20 +590,28 @@ async function confirmDownloadAll() {
 const streamingPath = ref('')
 
 async function streamTrack(file: TorrentFile) {
-  if (streamingPath.value) return
-  streamingPath.value = file.path
+  if (streamingPath.value === file.path) return
+  const currentHash = pendingInfoHash.value
+  const currentPath = file.path
+  streamingPath.value = currentPath
   dialog.toast(t('search.toastBufferingTrack'), 'info')
   try {
-    await PlayTrack(pendingInfoHash.value, file.path)
-    dialog.toast(`${t('search.toastNowPlaying')} ${file.name}`, 'success')
+    await PlayTrack(currentHash, currentPath)
+    if (streamingPath.value === currentPath && pendingInfoHash.value === currentHash) {
+      dialog.toast(`${t('search.toastNowPlaying')} ${file.name}`, 'success')
+    }
   } catch (e: any) {
-    await dialog.alert({
-      title: t('common.error'),
-      message: e?.message || String(e),
-      type: 'error'
-    })
+    if (showFileModal.value && pendingInfoHash.value === currentHash && streamingPath.value === currentPath) {
+      await dialog.alert({
+        title: t('common.error'),
+        message: e?.message || String(e),
+        type: 'error'
+      })
+    }
   } finally {
-    streamingPath.value = ''
+    if (streamingPath.value === currentPath) {
+      streamingPath.value = ''
+    }
   }
 }
 
@@ -624,6 +633,7 @@ function sourceBadgeClass(source: string) {
   if (source === 'piratebay') return 'badge-pb'
   if (source === '1337x') return 'badge-x'
   if (source === 'magnet') return 'badge-magnet'
+  if (source === 'jackett' || source.startsWith('Jackett')) return 'badge-jackett'
   return 'badge-source'
 }
 </script>
@@ -1047,6 +1057,7 @@ function sourceBadgeClass(source: string) {
 .badge-pb { background: rgba(217, 83, 79, 0.14); color: #e68a87; border: 1px solid rgba(217, 83, 79, 0.25); }
 .badge-x  { background: rgba(110, 148, 196, 0.14); color: #90b4e0; border: 1px solid rgba(110, 148, 196, 0.25); }
 .badge-magnet { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+.badge-jackett { background: rgba(74, 179, 134, 0.14); color: #67d4a5; border: 1px solid rgba(74, 179, 134, 0.28); }
 .badge-source { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); }
 
 .badge-format-lossless {

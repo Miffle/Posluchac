@@ -10,6 +10,10 @@ export function AddFromResultPending(arg1) {
   return window['go']['main']['App']['AddFromResultPending'](arg1);
 }
 
+export function AddJackettSource(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AddJackettSource'](arg1, arg2, arg3);
+}
+
 export function AddLibraryFolder(arg1) {
   return window['go']['main']['App']['AddLibraryFolder'](arg1);
 }
@@ -54,6 +58,10 @@ export function ChooseLibraryFolderDialog() {
   return window['go']['main']['App']['ChooseLibraryFolderDialog']();
 }
 
+export function ClearLogs() {
+  return window['go']['main']['App']['ClearLogs']();
+}
+
 export function ClearTorrentCache() {
   return window['go']['main']['App']['ClearTorrentCache']();
 }
@@ -64,6 +72,10 @@ export function ConsumePendingDeepLink() {
 
 export function CreatePlaylist(arg1) {
   return window['go']['main']['App']['CreatePlaylist'](arg1);
+}
+
+export function DeleteJackettSource(arg1) {
+  return window['go']['main']['App']['DeleteJackettSource'](arg1);
 }
 
 export function DeleteLibraryTrack(arg1, arg2) {
@@ -84,6 +96,10 @@ export function DownloadSelectedFiles(arg1, arg2) {
 
 export function EmitMediaAction(arg1) {
   return window['go']['main']['App']['EmitMediaAction'](arg1);
+}
+
+export function ExportDiagnosticReport() {
+  return window['go']['main']['App']['ExportDiagnosticReport']();
 }
 
 export function ExportPlaylist(arg1) {
@@ -134,6 +150,10 @@ export function GetLibraryFolders() {
   return window['go']['main']['App']['GetLibraryFolders']();
 }
 
+export function GetLogs(arg1) {
+  return window['go']['main']['App']['GetLogs'](arg1);
+}
+
 export function GetLyrics(arg1, arg2, arg3, arg4, arg5, arg6) {
   return window['go']['main']['App']['GetLyrics'](arg1, arg2, arg3, arg4, arg5, arg6);
 }
@@ -182,6 +202,14 @@ export function IsCurrentTrackSaved() {
   return window['go']['main']['App']['IsCurrentTrackSaved']();
 }
 
+export function IsDevMode() {
+  return window['go']['main']['App']['IsDevMode']();
+}
+
+export function ListJackettSources() {
+  return window['go']['main']['App']['ListJackettSources']();
+}
+
 export function ListPlaylists() {
   return window['go']['main']['App']['ListPlaylists']();
 }
@@ -192,6 +220,10 @@ export function ListSources() {
 
 export function ListTorrentFiles(arg1) {
   return window['go']['main']['App']['ListTorrentFiles'](arg1);
+}
+
+export function LogFrontend(arg1, arg2, arg3) {
+  return window['go']['main']['App']['LogFrontend'](arg1, arg2, arg3);
 }
 
 export function LoginRutracker(arg1, arg2) {
@@ -208,6 +240,10 @@ export function OpenExternalURL(arg1) {
 
 export function OpenFileInFolder(arg1, arg2) {
   return window['go']['main']['App']['OpenFileInFolder'](arg1, arg2);
+}
+
+export function OpenLogsFolder() {
+  return window['go']['main']['App']['OpenLogsFolder']();
 }
 
 export function Pause() {
@@ -288,6 +324,10 @@ export function SetBetaUpdatesEnabled(arg1) {
 
 export function SetCacheLimitMB(arg1) {
   return window['go']['main']['App']['SetCacheLimitMB'](arg1);
+}
+
+export function SetDevMode(arg1) {
+  return window['go']['main']['App']['SetDevMode'](arg1);
 }
 
 export function SetDiscordRPCEnabled(arg1) {

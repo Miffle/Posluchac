@@ -19,6 +19,7 @@ import (
 	"github.com/gopxl/beep/speaker"
 	"github.com/gopxl/beep/vorbis"
 	"github.com/gopxl/beep/wav"
+	"github.com/user/torrent-player/internal/logger"
 )
 
 const (
@@ -58,15 +59,18 @@ type Status struct {
 
 // Player manages audio playback.
 type Player struct {
-	mu           sync.Mutex
-	state        PlayerState
-	ctrl         *beep.Ctrl
-	vol          *effects.Volume
-	streamer     beep.StreamSeekCloser
-	format       beep.Format
-	track        *TrackInfo
-	volume       float64 // 0.0 – 1.0, mapped to beep volume
-	onTrackEnded func()
+	mu              sync.Mutex
+	state           PlayerState
+	ctrl            *beep.Ctrl
+	vol             *effects.Volume
+	streamer        beep.StreamSeekCloser
+	format          beep.Format
+	track           *TrackInfo
+	volume          float64 // 0.0 – 1.0, mapped to beep volume
+	onTrackEnded    func()
+	loadGen         uint64
+	loadingInfoHash string
+	loadingReader   io.ReadSeekCloser
 }
 
 // NewPlayer initialises the speaker and returns a Player.
@@ -124,17 +128,56 @@ func (p *Player) LoadPaused(r io.ReadSeekCloser, ext string, track TrackInfo, po
 	return p.loadTrack(r, ext, track, true, positionSec)
 }
 
+// IsLoading reports whether the player is currently buffering/decoding a stream for infoHash.
+func (p *Player) IsLoading(infoHash string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.loadingInfoHash != "" && strings.EqualFold(p.loadingInfoHash, infoHash)
+}
+
 func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, startPaused bool, positionSec float64) error {
+	p.mu.Lock()
+	// Stop any existing playback and bump generation before blocking on stream decode
+	prevLoader := p.loadingReader
+	p.loadingReader = r
+	p.stopLocked()
+	p.loadGen++
+	gen := p.loadGen
+	p.loadingInfoHash = track.InfoHash
+	p.track = &track
+	p.mu.Unlock()
+
+	if prevLoader != nil {
+		_ = prevLoader.Close()
+	}
+
+	logger.Debug("audio", "loadTrack start: hash=%s file=%q ext=%s paused=%v", track.InfoHash, track.FileName, ext, startPaused)
+	streamer, format, err := decode(r, ext)
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	// Stop any existing playback
-	p.stopLocked()
+	if gen != p.loadGen {
+		logger.Debug("audio", "loadTrack superseded while buffering: %q", track.FileName)
+		// Another track or Stop() superseded this load while buffering
+		if streamer != nil {
+			_ = streamer.Close()
+		} else {
+			_ = r.Close()
+		}
+		return nil
+	}
+	p.loadingInfoHash = ""
+	if p.loadingReader == r {
+		p.loadingReader = nil
+	}
 
-	streamer, format, err := decode(r, ext)
 	if err != nil {
+		_ = r.Close()
+		logger.Error("audio", "decode audio failed (%q, ext=%s): %v", track.FileName, ext, err)
 		return fmt.Errorf("decode audio: %w", err)
 	}
+	logger.Debug("audio", "loadTrack ready: %q sampleRate=%d len=%d", track.FileName, format.SampleRate, streamer.Len())
 
 	p.streamer = streamer
 	p.format = format
@@ -276,8 +319,16 @@ func (p *Player) SetVolume(v float64) {
 // Stop stops playback and releases resources.
 func (p *Player) Stop() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.loadGen++
+	p.loadingInfoHash = ""
+	prevLoader := p.loadingReader
+	p.loadingReader = nil
 	p.stopLocked()
+	p.mu.Unlock()
+
+	if prevLoader != nil {
+		_ = prevLoader.Close()
+	}
 }
 
 // Status returns the current playback status.

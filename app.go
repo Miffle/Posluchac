@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 	"github.com/user/torrent-player/internal/hotkeys"
 	"github.com/user/torrent-player/internal/lan"
 	"github.com/user/torrent-player/internal/library"
+	"github.com/user/torrent-player/internal/logger"
 	"github.com/user/torrent-player/internal/lyrics"
 	"github.com/user/torrent-player/internal/metadata"
 	"github.com/user/torrent-player/internal/search"
@@ -44,6 +46,9 @@ type App struct {
 	sources      *sources.Manager
 	scraper      *sources.Scraper
 	searcher     *search.MultiSearcher
+	jackett      *search.JackettManager
+	jackettMu    sync.Mutex
+	jackettErr   error
 	rutracker    *search.RutrackerSearcher
 	lyrics       *lyrics.Client
 	hotkeys      *hotkeys.Manager
@@ -54,6 +59,8 @@ type App struct {
 	readySources    chan struct{}
 	deepLinkMu      sync.Mutex
 	pendingDeepLink string
+	libraryErr      error
+	devMode         bool
 }
 
 func NewApp() *App {
@@ -90,13 +97,19 @@ func (a *App) startup(ctx context.Context) {
 
 	dlDir := a.downloadDir
 	cacheDir := filepath.Join(a.dataDir, "torrent-cache")
+	logDir := filepath.Join(a.dataDir, "logs")
 	_ = os.MkdirAll(dlDir, 0o755)
 	_ = os.MkdirAll(cacheDir, 0o755)
+	_ = logger.Init(logDir)
+	logger.Info("app", "startup: version=%s os=%s/%s dataDir=%s devMode=%v", updater.CurrentVersion, goruntime.GOOS, goruntime.GOARCH, a.dataDir, a.devMode)
+
 	dbPath := filepath.Join(a.dataDir, "library.db")
 
 	var err error
 	a.library, err = library.Open(dbPath)
 	if err != nil {
+		a.libraryErr = err
+		logger.Error("db", "library.Open(%s) failed: %v", dbPath, err)
 		fmt.Println("library db error:", err)
 	}
 
@@ -104,9 +117,18 @@ func (a *App) startup(ctx context.Context) {
 	if a.library != nil {
 		_, _ = a.library.AddFolder(dlDir, true)
 		sqlDB = a.library.SQLDB()
+
+		// Initialize Jackett table before background AutoSync starts writing to SQLite
+		a.jackett, a.jackettErr = search.NewJackettManager(sqlDB)
+		if a.jackettErr != nil {
+			logger.Error("jackett", "NewJackettManager failed: %v", a.jackettErr)
+			fmt.Println("jackett manager error:", a.jackettErr)
+		}
+
 		var sErr error
 		a.sources, sErr = sources.NewManager(sqlDB)
 		if sErr != nil {
+			logger.Error("sources", "sources.NewManager failed: %v", sErr)
 			fmt.Println("sources manager error:", sErr)
 		} else {
 			// Start background auto-sync (refreshes stale sources every 24 h).
@@ -118,6 +140,7 @@ func (a *App) startup(ctx context.Context) {
 
 	a.engine, err = torrentpkg.NewEngine(cacheDir, dlDir, sqlDB)
 	if err != nil {
+		logger.Error("torrent", "NewEngine failed: %v", err)
 		fmt.Println("torrent engine error:", err)
 	} else {
 		go a.engine.EnforceCacheLimit("")
@@ -125,6 +148,7 @@ func (a *App) startup(ctx context.Context) {
 
 	a.player, err = audio.NewPlayer()
 	if err != nil {
+		logger.Error("audio", "NewPlayer failed: %v", err)
 		fmt.Println("audio player error:", err)
 	} else {
 		a.player.SetOnTrackEnded(func() {
@@ -210,6 +234,8 @@ func (a *App) shutdown(_ context.Context) {
 	a.player.Stop()
 	a.engine.Close()
 	_ = a.library.Close()
+	logger.Info("app", "shutdown complete")
+	logger.Close()
 }
 
 // waitForSources waits for the sources manager to be initialized.
@@ -364,9 +390,30 @@ func (a *App) Search(query string, formatFilter string) []search.Result {
 		scraperQuery = scraperBase + " 320"
 	}
 
-	scraperResults := a.searcher.Search(a.ctx, scraperQuery, 30)
+	var (
+		wg             sync.WaitGroup
+		scraperResults []search.Result
+		jackettResults []search.Result
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if a.searcher != nil {
+			scraperResults = a.searcher.Search(a.ctx, scraperQuery, 30)
+		}
+	}()
+	if jm, _ := a.ensureJackett(); jm != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			jackettResults = jm.SearchAll(a.ctx, scraperQuery, 40)
+		}()
+	}
+	wg.Wait()
 
-	// Filter external scraper results for relevance and format constraints
+	combinedExternal := append(jackettResults, scraperResults...)
+
+	// Filter external scraper & Jackett results for relevance and format constraints
 	queryTokens := sources.ExtractTokens(cleanQuery)
 	var requiredTokens []string
 	for _, tok := range queryTokens {
@@ -376,8 +423,15 @@ func (a *App) Search(query string, formatFilter string) []search.Result {
 		}
 	}
 
+	seenHashes := make(map[string]bool)
+	for _, r := range results {
+		if h := strings.ToLower(strings.TrimSpace(r.InfoHash)); h != "" {
+			seenHashes[h] = true
+		}
+	}
+
 	var validScraperResults []search.Result
-	for _, r := range scraperResults {
+	for _, r := range combinedExternal {
 		if formatFilter != "" && formatFilter != "all" && !sources.MatchesFormat(r.Title, formatFilter) {
 			continue
 		}
@@ -395,10 +449,17 @@ func (a *App) Search(query string, formatFilter string) []search.Result {
 				continue
 			}
 		}
+		if h := strings.ToLower(strings.TrimSpace(r.InfoHash)); h != "" {
+			if seenHashes[h] {
+				continue
+			}
+			seenHashes[h] = true
+		}
 		validScraperResults = append(validScraperResults, r)
 	}
 
 	results = append(results, validScraperResults...)
+	logger.Debug("search", "query=%q filter=%q total=%d (external_valid=%d)", cleanQuery, formatFilter, len(results), len(validScraperResults))
 	return results
 }
 
@@ -436,6 +497,59 @@ func (a *App) SyncSources() error {
 		return nil
 	}
 	return a.sources.SyncAll()
+}
+
+func (a *App) ensureJackett() (*search.JackettManager, error) {
+	a.jackettMu.Lock()
+	defer a.jackettMu.Unlock()
+
+	if a.jackett != nil {
+		return a.jackett, nil
+	}
+	if a.library == nil {
+		if a.libraryErr != nil {
+			return nil, fmt.Errorf("база данных не открыта: %w", a.libraryErr)
+		}
+		return nil, fmt.Errorf("база данных не инициализирована")
+	}
+	jm, err := search.NewJackettManager(a.library.SQLDB())
+	if err != nil {
+		a.jackettErr = err
+		return nil, fmt.Errorf("Jackett-менеджер не инициализирован: %w", err)
+	}
+	a.jackett = jm
+	a.jackettErr = nil
+	return jm, nil
+}
+
+// AddJackettSource validates and registers a Jackett / Torznab search endpoint.
+func (a *App) AddJackettSource(rawURL, apiKey, name string) (*search.JackettSource, error) {
+	a.waitForSources()
+	jm, err := a.ensureJackett()
+	if err != nil {
+		return nil, err
+	}
+	return jm.AddSource(rawURL, apiKey, name)
+}
+
+// ListJackettSources returns all configured Jackett / Torznab endpoints.
+func (a *App) ListJackettSources() ([]search.JackettSource, error) {
+	a.waitForSources()
+	jm, err := a.ensureJackett()
+	if err != nil {
+		return nil, nil
+	}
+	return jm.ListSources()
+}
+
+// DeleteJackettSource removes a saved Jackett / Torznab endpoint.
+func (a *App) DeleteJackettSource(id int64) error {
+	a.waitForSources()
+	jm, err := a.ensureJackett()
+	if err != nil {
+		return err
+	}
+	return jm.DeleteSource(id)
 }
 
 // ScrapeSeederResult is returned per-hash by ScrapeSeeders.
@@ -589,16 +703,7 @@ func (a *App) AddFromResultPending(result search.Result) (PendingTorrent, error)
 			if dlErr != nil {
 				return PendingTorrent{}, dlErr
 			}
-			tmp, tmpErr := os.CreateTemp("", "tp-*.torrent")
-			if tmpErr != nil {
-				return PendingTorrent{}, tmpErr
-			}
-			defer os.Remove(tmp.Name())
-			if _, wErr := tmp.Write(data); wErr != nil {
-				return PendingTorrent{}, wErr
-			}
-			tmp.Close()
-			infoHash, files, err = a.engine.AddTorrentFilePending(tmp.Name())
+			infoHash, files, err = a.addTorrentBytesPending(data)
 
 		case "1337x":
 			x := search.NewX1337Searcher()
@@ -609,14 +714,40 @@ func (a *App) AddFromResultPending(result search.Result) (PendingTorrent, error)
 			infoHash, files, err = a.engine.AddMagnetPending(magnet)
 
 		default:
-			return PendingTorrent{}, fmt.Errorf("cannot resolve torrent for source %q", result.Source)
+			if result.TorrentURL == "" {
+				return PendingTorrent{}, fmt.Errorf("cannot resolve torrent for source %q", result.Source)
+			}
+			resolvedMagnet, data, dlErr := search.ResolveTorrentURL(a.ctx, result.TorrentURL)
+			if dlErr != nil {
+				return PendingTorrent{}, dlErr
+			}
+			if resolvedMagnet != "" {
+				infoHash, files, err = a.engine.AddMagnetPending(resolvedMagnet)
+			} else {
+				infoHash, files, err = a.addTorrentBytesPending(data)
+			}
 		}
 	}
 
 	if err != nil {
+		logger.Warn("torrent", "AddFromResultPending failed (%q, source=%q): %v", result.Title, result.Source, err)
 		return PendingTorrent{}, err
 	}
 	return PendingTorrent{InfoHash: infoHash, Name: result.Title, Files: files}, nil
+}
+
+func (a *App) addTorrentBytesPending(data []byte) (string, []torrentpkg.FileInfo, error) {
+	tmp, tmpErr := os.CreateTemp("", "tp-*.torrent")
+	if tmpErr != nil {
+		return "", nil, tmpErr
+	}
+	defer os.Remove(tmp.Name())
+	if _, wErr := tmp.Write(data); wErr != nil {
+		tmp.Close()
+		return "", nil, wErr
+	}
+	tmp.Close()
+	return a.engine.AddTorrentFilePending(tmp.Name())
 }
 
 // DownloadSelectedFiles starts downloading only the specified file paths
@@ -627,10 +758,17 @@ func (a *App) DownloadSelectedFiles(infoHash string, selectedPaths []string) err
 
 // CancelPendingTorrent drops a pending preview torrent without saving or downloading it.
 func (a *App) CancelPendingTorrent(infoHash string) {
-	st := a.player.Status()
-	if st.Track != nil && strings.EqualFold(st.Track.InfoHash, infoHash) && st.State == audio.StatePlaying {
-		// Don't kill audio stream if user is actively listening to preview
-		return
+	if a.player != nil {
+		if a.player.IsLoading(infoHash) {
+			// User closed the preview modal while buffering was still hanging: abort the stuck decode/reader
+			a.player.Stop()
+		} else {
+			st := a.player.Status()
+			if st.Track != nil && strings.EqualFold(st.Track.InfoHash, infoHash) && st.State != audio.StateStopped {
+				// Don't kill audio stream if user is actively listening or paused on preview
+				return
+			}
+		}
 	}
 	a.engine.CancelPendingTorrent(infoHash)
 }
@@ -854,7 +992,12 @@ func (a *App) ClearTorrentCache() (int64, error) {
 
 // PlayTrack streams or plays a file from torrent cache or local disk.
 func (a *App) PlayTrack(infoHash, filePath string) error {
-	return a.openAndLoadTrack(infoHash, filePath, false, 0)
+	logger.Debug("player", "PlayTrack: hash=%s path=%q", infoHash, filePath)
+	err := a.openAndLoadTrack(infoHash, filePath, false, 0)
+	if err != nil {
+		logger.Error("player", "PlayTrack failed (%q): %v", filePath, err)
+	}
+	return err
 }
 
 // RestoreTrack loads a previously played track at positionSec in a paused state.
@@ -2013,4 +2156,97 @@ func (a *App) RegenerateLANPin() (lan.Info, error) {
 			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, pin)
 	}
 	return a.lanServer.Info(), nil
+}
+
+// ─── Dev Mode & Diagnostic Logging ───────────────────────────────────────────
+
+// IsDevMode returns true when Posluchac was launched with --dev (or enabled in-session).
+func (a *App) IsDevMode() bool {
+	return a.devMode
+}
+
+// SetDevMode enables or disables Dev Mode (verbose logging and Dev UI).
+func (a *App) SetDevMode(enabled bool) {
+	a.devMode = enabled
+	logger.SetDevMode(enabled)
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "devmode:changed", enabled)
+	}
+}
+
+// GetLogs returns up to limit most recent log entries from the ring buffer.
+func (a *App) GetLogs(limit int) []logger.Entry {
+	return logger.Entries(limit)
+}
+
+// ClearLogs clears the in-memory log buffer and truncates posluchac.log.
+func (a *App) ClearLogs() error {
+	return logger.Clear()
+}
+
+// OpenLogsFolder opens the directory containing posluchac.log in Windows Explorer.
+func (a *App) OpenLogsFolder() error {
+	dir := logger.Dir()
+	if dir == "" {
+		dir = filepath.Join(a.dataDir, "logs")
+	}
+	_ = os.MkdirAll(dir, 0o755)
+	return exec.Command("explorer", dir).Start()
+}
+
+// LogFrontend forwards unhandled JS/Vue errors and diagnostics into the unified logger.
+func (a *App) LogFrontend(level, scope, message string) {
+	msg := strings.TrimSpace(message)
+	if msg == "" {
+		return
+	}
+	sc := "ui"
+	if strings.TrimSpace(scope) != "" {
+		sc = "ui:" + strings.TrimSpace(scope)
+	}
+	switch strings.ToUpper(strings.TrimSpace(level)) {
+	case logger.LevelError:
+		logger.Error(sc, "%s", msg)
+	case logger.LevelWarn:
+		logger.Warn(sc, "%s", msg)
+	case logger.LevelDebug:
+		logger.Debug(sc, "%s", msg)
+	default:
+		logger.Info(sc, "%s", msg)
+	}
+}
+
+// ExportDiagnosticReport builds a shareable diagnostic summary (system info, speed/cache limits,
+// live BitTorrent peer diagnostics, and recent sanitized logs).
+func (a *App) ExportDiagnosticReport() string {
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("Posluchac v%s (%s/%s)\n", updater.CurrentVersion, goruntime.GOOS, goruntime.GOARCH))
+	sb.WriteString(fmt.Sprintf("Generated: %s | DevMode: %v | Verbose: %v\n", time.Now().Format(time.RFC3339), a.devMode, logger.IsDevMode()))
+	sb.WriteString(fmt.Sprintf("DataDir: %s | DownloadDir: %s\n", a.dataDir, a.downloadDir))
+
+	if a.engine != nil {
+		dl, ul := a.engine.GetSpeedLimits()
+		cs := a.engine.GetCacheStats()
+		sb.WriteString(fmt.Sprintf("SpeedLimits: dl=%d KB/s, ul=%d KB/s | Cache: %d bytes (limit=%d MB)\n",
+			dl, ul, cs.SizeBytes, cs.LimitMB))
+	}
+	if a.jackett != nil {
+		if jList, err := a.jackett.ListSources(); err == nil {
+			sb.WriteString(fmt.Sprintf("JackettSources: %d\n", len(jList)))
+			for _, js := range jList {
+				sb.WriteString(fmt.Sprintf("  - %s: %s\n", js.Name, js.URL))
+			}
+		}
+	}
+	if a.engine != nil {
+		sb.WriteString("\n=== Torrent Client Status ===\n")
+		sb.WriteString(a.engine.DiagnosticStatus())
+		sb.WriteString("\n")
+	}
+
+	sb.WriteString("\n=== Recent Logs ===\n")
+	for _, entry := range logger.Entries(400) {
+		sb.WriteString(fmt.Sprintf("%s [%s] [%s] %s\n", entry.Timestamp, entry.Level, entry.Scope, entry.Message))
+	}
+	return logger.SanitizeSecrets(sb.String())
 }
