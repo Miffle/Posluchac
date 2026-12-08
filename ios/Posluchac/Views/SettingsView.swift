@@ -129,6 +129,8 @@ struct SettingsView: View {
                 } label: {
                     Label(vm.s.chooseFolderBtn, systemImage: "folder.badge.plus")
                         .font(.system(size: 13, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .foregroundColor(PosluchacColors.accentText)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -150,6 +152,8 @@ struct SettingsView: View {
                     } else {
                         Label(vm.s.rescanLibraryBtn, systemImage: "arrow.clockwise")
                             .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .foregroundColor(PosluchacColors.textPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
