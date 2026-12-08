@@ -9,6 +9,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.miffle.posluchac.data.AppUpdateInfo
 import com.miffle.posluchac.data.AppUpdater
+import com.miffle.posluchac.data.CacheStats
 import com.miffle.posluchac.data.DiscoveredHost
 import com.miffle.posluchac.data.DownloadProgress
 import com.miffle.posluchac.data.GoCoreBridge
@@ -122,6 +123,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _sources = MutableStateFlow<List<SourceItem>>(emptyList())
     val sources: StateFlow<List<SourceItem>> = _sources.asStateFlow()
 
+    private val _isSyncingSources = MutableStateFlow(false)
+    val isSyncingSources: StateFlow<Boolean> = _isSyncingSources.asStateFlow()
+
+    private val _sourceError = MutableStateFlow<String?>(null)
+    val sourceError: StateFlow<String?> = _sourceError.asStateFlow()
+
+    private val _cacheStats = MutableStateFlow(CacheStats())
+    val cacheStats: StateFlow<CacheStats> = _cacheStats.asStateFlow()
+
+    private val _isClearingCache = MutableStateFlow(false)
+    val isClearingCache: StateFlow<Boolean> = _isClearingCache.asStateFlow()
+
     private val _pendingTorrent = MutableStateFlow<PendingTorrent?>(null)
     val pendingTorrent: StateFlow<PendingTorrent?> = _pendingTorrent.asStateFlow()
 
@@ -186,6 +199,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val dataDir = File(application.filesDir, "go_core").absolutePath
                 torrentStagingDir.mkdirs()
                 GoCoreBridge.init(dataDir, torrentStagingDir.absolutePath)
+                _sources.value = GoCoreBridge.listSources()
+                _cacheStats.value = GoCoreBridge.getCacheStats()
+                // Refresh once more shortly after startup so background default source sync reflects item counts
+                delay(4000)
                 _sources.value = GoCoreBridge.listSources()
             }
         }
@@ -533,19 +550,84 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun addSource(url: String) {
-        if (!GoCoreBridge.isAvailable || url.isBlank()) return
+    fun refreshSources() {
+        if (!GoCoreBridge.isAvailable) return
         viewModelScope.launch(Dispatchers.IO) {
-            GoCoreBridge.addSource(url)
+            _sources.value = GoCoreBridge.listSources()
+        }
+    }
+
+    fun addSource(url: String) {
+        if (!GoCoreBridge.isAvailable || url.isBlank() || _isSyncingSources.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncingSources.value = true
+            _sourceError.value = null
+            try {
+                val err = GoCoreBridge.addSource(url.trim())
+                if (err.isNotBlank()) {
+                    _sourceError.value = err
+                }
+                _sources.value = GoCoreBridge.listSources()
+            } finally {
+                _isSyncingSources.value = false
+            }
+        }
+    }
+
+    fun deleteSource(id: Long) {
+        if (!GoCoreBridge.isAvailable) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val err = GoCoreBridge.deleteSource(id)
+            if (err.isNotBlank()) {
+                _sourceError.value = err
+            }
             _sources.value = GoCoreBridge.listSources()
         }
     }
 
     fun syncSources() {
+        if (!GoCoreBridge.isAvailable || _isSyncingSources.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isSyncingSources.value = true
+            _sourceError.value = null
+            try {
+                val err = GoCoreBridge.syncSources()
+                if (err.isNotBlank()) {
+                    _sourceError.value = err
+                }
+                _sources.value = GoCoreBridge.listSources()
+            } finally {
+                _isSyncingSources.value = false
+            }
+        }
+    }
+
+    fun refreshCacheStats() {
         if (!GoCoreBridge.isAvailable) return
         viewModelScope.launch(Dispatchers.IO) {
-            GoCoreBridge.syncSources()
-            _sources.value = GoCoreBridge.listSources()
+            _cacheStats.value = GoCoreBridge.getCacheStats()
+        }
+    }
+
+    fun setCacheLimitMB(limitMB: Int) {
+        if (!GoCoreBridge.isAvailable) return
+        viewModelScope.launch(Dispatchers.IO) {
+            GoCoreBridge.setCacheLimitMB(limitMB)
+            _cacheStats.value = GoCoreBridge.getCacheStats()
+        }
+    }
+
+    fun clearTorrentCache() {
+        if (!GoCoreBridge.isAvailable || _isClearingCache.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isClearingCache.value = true
+            try {
+                GoCoreBridge.clearCache()
+                _cacheStats.value = GoCoreBridge.getCacheStats()
+                _updateStatusMessage.value = strings.cacheCleared
+            } finally {
+                _isClearingCache.value = false
+            }
         }
     }
 

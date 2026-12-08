@@ -103,6 +103,12 @@ data class SourceItem(
 )
 
 @Serializable
+data class CacheStats(
+    val sizeBytes: Long = 0L,
+    val limitMB: Int = 0
+)
+
+@Serializable
 data class TorrentFile(
     val path: String = "",
     val length: Long = 0
