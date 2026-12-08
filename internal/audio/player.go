@@ -70,6 +70,7 @@ type Player struct {
 	onTrackEnded    func()
 	loadGen         uint64
 	loadingInfoHash string
+	loadingReader   io.ReadSeekCloser
 }
 
 // NewPlayer initialises the speaker and returns a Player.
@@ -137,12 +138,18 @@ func (p *Player) IsLoading(infoHash string) bool {
 func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, startPaused bool, positionSec float64) error {
 	p.mu.Lock()
 	// Stop any existing playback and bump generation before blocking on stream decode
+	prevLoader := p.loadingReader
+	p.loadingReader = r
 	p.stopLocked()
 	p.loadGen++
 	gen := p.loadGen
 	p.loadingInfoHash = track.InfoHash
 	p.track = &track
 	p.mu.Unlock()
+
+	if prevLoader != nil {
+		_ = prevLoader.Close()
+	}
 
 	logger.Debug("audio", "loadTrack start: hash=%s file=%q ext=%s paused=%v", track.InfoHash, track.FileName, ext, startPaused)
 	streamer, format, err := decode(r, ext)
@@ -161,6 +168,9 @@ func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, sta
 		return nil
 	}
 	p.loadingInfoHash = ""
+	if p.loadingReader == r {
+		p.loadingReader = nil
+	}
 
 	if err != nil {
 		_ = r.Close()
@@ -309,10 +319,16 @@ func (p *Player) SetVolume(v float64) {
 // Stop stops playback and releases resources.
 func (p *Player) Stop() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.loadGen++
 	p.loadingInfoHash = ""
+	prevLoader := p.loadingReader
+	p.loadingReader = nil
 	p.stopLocked()
+	p.mu.Unlock()
+
+	if prevLoader != nil {
+		_ = prevLoader.Close()
+	}
 }
 
 // Status returns the current playback status.

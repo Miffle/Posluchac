@@ -106,6 +106,9 @@ export const useDownloadsStore = defineStore('downloads', () => {
   async function downloadSelectedFiles(infoHash: string, selectedPaths: string[]) {
     const res = await DownloadSelectedFiles(infoHash, selectedPaths)
     await refreshProgress()
+    if (files.value[infoHash]) {
+      await fetchFiles(infoHash)
+    }
     return res
   }
 

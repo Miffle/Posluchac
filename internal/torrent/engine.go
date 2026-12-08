@@ -909,15 +909,21 @@ func (e *Engine) DownloadSelectedFiles(infoHash string, selectedPaths []string) 
 		}
 		e.torrents[infoHash] = mt
 	} else {
-		// Merge newly selected paths with existing ones so earlier songs are not lost!
-		existingSet := make(map[string]bool, len(mt.SelectedPaths)*2)
-		for _, p := range mt.SelectedPaths {
-			existingSet[p] = true
-			existingSet[normalizeRelPath(p)] = true
-		}
-		for _, p := range selectedPaths {
-			if !existingSet[p] && !existingSet[normalizeRelPath(p)] {
-				mt.SelectedPaths = append(mt.SelectedPaths, p)
+		if len(selectedPaths) == 0 {
+			// User explicitly clicked "Download All" on an already-managed partial torrent
+			mt.SelectedPaths = nil
+			mt.DownloadAll = true
+		} else if !mt.DownloadAll {
+			// Merge newly selected paths with existing ones so earlier songs are not lost!
+			existingSet := make(map[string]bool, len(mt.SelectedPaths)*2)
+			for _, p := range mt.SelectedPaths {
+				existingSet[p] = true
+				existingSet[normalizeRelPath(p)] = true
+			}
+			for _, p := range selectedPaths {
+				if !existingSet[p] && !existingSet[normalizeRelPath(p)] {
+					mt.SelectedPaths = append(mt.SelectedPaths, p)
+				}
 			}
 		}
 		mt.AddedAt = time.Now()
@@ -935,7 +941,7 @@ func (e *Engine) DownloadSelectedFiles(infoHash string, selectedPaths []string) 
 		mt.T.VerifyData()
 	}
 
-	isDownloadAll := len(selectedPaths) == 0 && len(mt.SelectedPaths) == 0
+	isDownloadAll := mt.DownloadAll || (len(selectedPaths) == 0 && len(mt.SelectedPaths) == 0)
 	mt.DownloadAll = isDownloadAll
 
 	selected := make(map[string]bool, len(mt.SelectedPaths)*3)
@@ -1005,7 +1011,7 @@ func (e *Engine) buildFileList(t *torrent.Torrent, infoHash string, audioOnly bo
 
 	isSelective := false
 	selectedMap := make(map[string]bool)
-	if mt != nil && len(mt.SelectedPaths) > 0 {
+	if mt != nil && !mt.DownloadAll && len(mt.SelectedPaths) > 0 {
 		isSelective = true
 		for _, p := range mt.SelectedPaths {
 			normP := normalizeRelPath(p)
@@ -1264,11 +1270,12 @@ func (e *Engine) OpenFileReader(infoHash, fileName string) (io.ReadSeekCloser, e
 		t.Piece(end - 1).SetPriority(torrent.PiecePriorityNow)
 	}
 
-	readahead := int64(16 * 1024 * 1024)
+	readahead := int64(8 * 1024 * 1024)
 	if fLen := targetFile.Length(); fLen > 0 && fLen < readahead {
 		readahead = fLen
 	}
 	r := targetFile.NewReader()
+	r.SetResponsive()
 	r.SetReadahead(readahead)
 	logger.Debug("torrent", "OpenFileReader: hash=%s file=%q size=%d pieces=[%d..%d) readahead=%d managed=%v",
 		infoHash, targetFile.Path(), targetFile.Length(), begin, end, readahead, isManaged)
@@ -1484,7 +1491,7 @@ func (e *Engine) GetProgress() []DownloadProgress {
 		var downloaded int64
 
 		isDownloadAll := mt.DownloadAll
-		if len(mt.SelectedPaths) > 0 {
+		if !isDownloadAll && len(mt.SelectedPaths) > 0 {
 			isDownloadAll = false
 		}
 

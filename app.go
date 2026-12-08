@@ -760,12 +760,14 @@ func (a *App) DownloadSelectedFiles(infoHash string, selectedPaths []string) err
 func (a *App) CancelPendingTorrent(infoHash string) {
 	if a.player != nil {
 		if a.player.IsLoading(infoHash) {
-			return
-		}
-		st := a.player.Status()
-		if st.Track != nil && strings.EqualFold(st.Track.InfoHash, infoHash) && st.State != audio.StateStopped {
-			// Don't kill audio stream if user is actively listening or paused on preview
-			return
+			// User closed the preview modal while buffering was still hanging: abort the stuck decode/reader
+			a.player.Stop()
+		} else {
+			st := a.player.Status()
+			if st.Track != nil && strings.EqualFold(st.Track.InfoHash, infoHash) && st.State != audio.StateStopped {
+				// Don't kill audio stream if user is actively listening or paused on preview
+				return
+			}
 		}
 	}
 	a.engine.CancelPendingTorrent(infoHash)

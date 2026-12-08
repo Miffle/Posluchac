@@ -293,6 +293,7 @@ async function openFileSelector(result: SearchResult) {
 }
 
 function closeFilePicker() {
+  streamingPath.value = ''
   if (pendingInfoHash.value) {
     downloadsStore.cancelPendingTorrent(pendingInfoHash.value)
     pendingInfoHash.value = ''
@@ -589,20 +590,28 @@ async function confirmDownloadAll() {
 const streamingPath = ref('')
 
 async function streamTrack(file: TorrentFile) {
-  if (streamingPath.value) return
-  streamingPath.value = file.path
+  if (streamingPath.value === file.path) return
+  const currentHash = pendingInfoHash.value
+  const currentPath = file.path
+  streamingPath.value = currentPath
   dialog.toast(t('search.toastBufferingTrack'), 'info')
   try {
-    await PlayTrack(pendingInfoHash.value, file.path)
-    dialog.toast(`${t('search.toastNowPlaying')} ${file.name}`, 'success')
+    await PlayTrack(currentHash, currentPath)
+    if (streamingPath.value === currentPath && pendingInfoHash.value === currentHash) {
+      dialog.toast(`${t('search.toastNowPlaying')} ${file.name}`, 'success')
+    }
   } catch (e: any) {
-    await dialog.alert({
-      title: t('common.error'),
-      message: e?.message || String(e),
-      type: 'error'
-    })
+    if (showFileModal.value && pendingInfoHash.value === currentHash && streamingPath.value === currentPath) {
+      await dialog.alert({
+        title: t('common.error'),
+        message: e?.message || String(e),
+        type: 'error'
+      })
+    }
   } finally {
-    streamingPath.value = ''
+    if (streamingPath.value === currentPath) {
+      streamingPath.value = ''
+    }
   }
 }
 
