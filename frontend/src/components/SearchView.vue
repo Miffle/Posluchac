@@ -1,15 +1,13 @@
 <script lang="ts" setup>
-import { ref, computed, watch, onMounted, inject } from 'vue'
+import { ref, computed, watch, inject } from 'vue'
 import {
   Link2,
-  Database,
   Search as SearchIcon,
   Disc3,
   ArrowUp,
   ArrowDown,
   FolderOpen,
   X,
-  RefreshCw,
   Loader2,
   Folder,
   Image as ImageIcon,
@@ -19,15 +17,10 @@ import {
   Music,
   FileText,
   Play,
-  Download,
-  Plus
+  Download
 } from 'lucide-vue-next'
 import {
   Search,
-  AddSource,
-  DeleteSource,
-  ListSources,
-  SyncSources,
   PlayTrack,
   ScrapeSeeders
 } from '../../wailsjs/go/main/App'
@@ -49,14 +42,6 @@ interface SearchResult {
   source: string
   category: string
   infoHash?: string
-}
-
-interface Source {
-  id: number
-  name: string
-  url: string
-  itemCount: number
-  updatedAt: string
 }
 
 export interface FolderGroup {
@@ -112,13 +97,6 @@ function setFilter(filter: FormatFilter) {
   }
 }
 
-// Sources Manager (Hydra Launcher style)
-const showSourcesModal = ref(false)
-const sourcesList = ref<Source[]>([])
-const newSourceUrl = ref('')
-const addingSource = ref(false)
-const sourceError = ref('')
-
 // Magnet input
 const showMagnetInput = ref(false)
 const magnetUri = ref('')
@@ -134,88 +112,13 @@ const fileSearch = ref('')
 const audioOnlyFilter = ref(true)
 const collapsedFolders = ref<Record<string, boolean>>({})
 
-const props = defineProps<{
+defineProps<{
   active?: boolean
 }>()
 
 const downloadsStore = useDownloadsStore()
 const playerStore = usePlayerStore()
 const dialog = useDialogStore()
-
-onMounted(async () => {
-  await loadSources()
-})
-
-watch(() => props.active, (isActive) => {
-  if (isActive) {
-    loadSources()
-  }
-})
-
-watch(showSourcesModal, (open) => {
-  if (open) {
-    loadSources()
-  }
-})
-
-function openSourcesModal() {
-  showSourcesModal.value = true
-  loadSources()
-}
-
-async function loadSources(retries = 3) {
-  for (let i = 0; i < retries; i++) {
-    try {
-      const res = await ListSources()
-      sourcesList.value = (res || []) as Source[]
-      if (sourcesList.value.length > 0) {
-        return
-      }
-    } catch {
-      /* ignore */
-    }
-    if (i < retries - 1) {
-      await new Promise(r => setTimeout(r, 600))
-    }
-  }
-}
-
-async function addSourceHandler() {
-  if (!newSourceUrl.value.trim()) return
-  addingSource.value = true
-  sourceError.value = ''
-  try {
-    await AddSource(newSourceUrl.value.trim())
-    newSourceUrl.value = ''
-    await loadSources(1)
-  } catch (e: any) {
-    sourceError.value = e?.message || t('common.error')
-  } finally {
-    addingSource.value = false
-  }
-}
-
-async function removeSourceHandler(id: number) {
-  const ok = await dialog.confirm({
-    title: t('search.deleteSourceConfirmTitle'),
-    message: t('search.deleteSourceConfirmMsg'),
-    confirmText: t('common.delete'),
-    danger: true
-  })
-  if (!ok) return
-  await DeleteSource(id)
-  await loadSources(1)
-}
-
-async function syncSourcesHandler() {
-  addingSource.value = true
-  try {
-    await SyncSources()
-    await loadSources(1)
-  } finally {
-    addingSource.value = false
-  }
-}
 
 function extractMagnetTitle(uri: string): string {
   try {
@@ -243,9 +146,6 @@ function extractMagnetTitle(uri: string): string {
 async function doSearch() {
   const trimmed = query.value.trim()
   if (!trimmed) return
-  if (sourcesList.value.length === 0) {
-    loadSources(1)
-  }
 
   // Detect any inline format directives in query
   const lower = trimmed.toLowerCase()
@@ -737,14 +637,6 @@ function sourceBadgeClass(source: string) {
           <Link2 :size="15" :stroke-width="1.8" />
           <span>Magnet</span>
         </button>
-        <button
-          class="btn btn-accent"
-          @click="openSourcesModal"
-          :title="t('search.sourcesModalTitle')"
-        >
-          <Database :size="15" :stroke-width="1.8" />
-          <span>{{ t('search.sourcesBtn') }} ({{ sourcesList.length }})</span>
-        </button>
       </div>
     </div>
 
@@ -860,79 +752,6 @@ function sourceBadgeClass(source: string) {
       <p>{{ t('search.emptyTitle') }}</p>
       <p class="empty-hint">{{ t('search.emptyHint') }}</p>
     </div>
-
-    <!-- Sources Manager Modal (Hydra style) -->
-    <Teleport to="body">
-      <div class="modal-overlay" v-if="showSourcesModal" @click.self="showSourcesModal = false">
-        <div class="modal sources-modal">
-          <div class="modal-header">
-            <div>
-              <h2>{{ t('search.sourcesModalTitle') }}</h2>
-              <p class="modal-hint">
-                {{ t('search.sourcesModalDesc') }}
-              </p>
-            </div>
-            <button class="close-btn" @click="showSourcesModal = false">
-              <X :size="17" :stroke-width="1.8" />
-            </button>
-          </div>
-
-          <!-- Add Source Input -->
-          <div class="add-source-row">
-            <input
-              v-model="newSourceUrl"
-              type="text"
-              :placeholder="t('search.sourceUrlPlaceholder')"
-              class="source-input"
-              @keyup.enter="addSourceHandler"
-            />
-            <button class="btn btn-accent" @click="addSourceHandler" :disabled="addingSource">
-              <Plus v-if="!addingSource" :size="15" :stroke-width="2" />
-              <span>{{ addingSource ? t('search.addingSource') : t('search.addSourceBtn') }}</span>
-            </button>
-          </div>
-
-          <p class="error-msg" v-if="sourceError">{{ sourceError }}</p>
-
-          <!-- List of Sources -->
-          <div class="sources-list-container">
-            <div class="sources-header-bar">
-              <span class="sources-title-label">{{ t('search.connectedSources') }} ({{ sourcesList.length }})</span>
-              <button
-                class="btn btn-ghost btn-xs"
-                @click="syncSourcesHandler"
-                :disabled="addingSource || sourcesList.length === 0"
-              >
-                <RefreshCw :size="12" :stroke-width="1.8" />
-                <span>{{ t('search.syncAllBtn') }}</span>
-              </button>
-            </div>
-
-            <div v-if="sourcesList.length === 0" class="empty-sources">
-              <p>{{ t('search.noSources') }}</p>
-              <p class="sub">{{ t('search.noSourcesSub') }}</p>
-            </div>
-
-            <div v-else class="sources-items">
-              <div v-for="s in sourcesList" :key="s.id" class="source-item">
-                <div class="source-info">
-                  <div class="source-name">
-                    <b>{{ s.name }}</b>
-                    <span class="source-count">({{ s.itemCount }} {{ t('search.releases') }})</span>
-                  </div>
-                  <div class="source-url" :title="s.url">{{ s.url }}</div>
-                </div>
-                <div class="source-actions">
-                  <button class="ctrl-btn-del" @click="removeSourceHandler(s.id)" :title="t('common.delete')">
-                    <X :size="15" :stroke-width="1.8" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </Teleport>
 
     <!-- File Selection Modal -->
     <Teleport to="body">
@@ -1322,36 +1141,6 @@ function sourceBadgeClass(source: string) {
   font-size: 18px; opacity: 0.6; padding: 4px 8px; border-radius: 6px;
 }
 .close-btn:hover { opacity: 1; background: var(--surface); }
-
-/* Sources Modal */
-.sources-modal { width: 560px; max-width: 90vw; }
-.add-source-row { display: flex; gap: 10px; }
-.source-input { flex: 1; font-size: 13px; }
-.sources-list-container {
-  display: flex; flex-direction: column; gap: 8px; margin-top: 4px;
-}
-.sources-header-bar {
-  display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--text2);
-}
-.empty-sources {
-  text-align: center; padding: 30px; color: var(--text2); font-size: 13px; background: var(--bg3); border-radius: 8px;
-}
-.empty-sources .sub { font-size: 11px; opacity: 0.7; margin-top: 4px; }
-.sources-items {
-  max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;
-}
-.source-item {
-  display: flex; justify-content: space-between; align-items: center;
-  background: var(--bg3); padding: 10px 14px; border-radius: 8px; gap: 12px;
-}
-.source-info { min-width: 0; flex: 1; }
-.source-name { font-size: 13px; display: flex; align-items: baseline; gap: 6px; }
-.source-count { font-size: 11px; color: var(--accent); }
-.source-url { font-size: 11px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: monospace; margin-top: 2px; }
-.ctrl-btn-del {
-  font-size: 14px; opacity: 0.5; padding: 4px 8px; border-radius: 6px;
-}
-.ctrl-btn-del:hover { opacity: 1; background: var(--danger); color: #fff; }
 
 /* File Picker Modal */
 .file-picker-modal {

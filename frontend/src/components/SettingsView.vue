@@ -15,13 +15,26 @@ import {
   Info,
   ExternalLink,
   Trash2,
-  Check
+  Check,
+  Database,
+  Plus
 } from 'lucide-vue-next'
 import { useSettingsStore, type Language, type LibraryFolder } from '../store/settings'
 import { useUpdaterStore } from '../store/updater'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
-import { OpenExternalURL, GetCacheStats, SetCacheLimitMB, ClearTorrentCache, GetBetaUpdatesEnabled, SetBetaUpdatesEnabled } from '../../wailsjs/go/main/App'
+import {
+  OpenExternalURL,
+  GetCacheStats,
+  SetCacheLimitMB,
+  ClearTorrentCache,
+  GetBetaUpdatesEnabled,
+  SetBetaUpdatesEnabled,
+  ListSources,
+  AddSource,
+  DeleteSource,
+  SyncSources
+} from '../../wailsjs/go/main/App'
 
 const settings = useSettingsStore()
 const updater = useUpdaterStore()
@@ -38,6 +51,73 @@ const cacheLimitMB = ref(0)
 const isClearingCache = ref(false)
 const cacheMessage = ref('')
 const betaUpdatesEnabled = ref(false)
+
+interface SourceItem {
+  id: number
+  name: string
+  url: string
+  itemCount: number
+  updatedAt: string
+}
+
+const sourcesList = ref<SourceItem[]>([])
+const newSourceUrl = ref('')
+const addingSource = ref(false)
+const sourceError = ref('')
+
+async function loadSources(retries = 2) {
+  for (let i = 0; i < retries; i++) {
+    try {
+      const res = await ListSources()
+      sourcesList.value = (res || []) as SourceItem[]
+      if (sourcesList.value.length > 0) return
+    } catch { /* ignore */ }
+    if (i < retries - 1) {
+      await new Promise(r => setTimeout(r, 600))
+    }
+  }
+}
+
+async function addSourceHandler() {
+  if (!newSourceUrl.value.trim() || addingSource.value) return
+  addingSource.value = true
+  sourceError.value = ''
+  try {
+    await AddSource(newSourceUrl.value.trim())
+    newSourceUrl.value = ''
+    await loadSources(1)
+  } catch (e: any) {
+    sourceError.value = e?.message || String(e)
+  } finally {
+    addingSource.value = false
+  }
+}
+
+async function removeSourceHandler(id: number) {
+  const ok = await dialog.confirm({
+    title: t('search.deleteSourceConfirmTitle'),
+    message: t('search.deleteSourceConfirmMsg'),
+    confirmText: t('common.delete'),
+    danger: true
+  })
+  if (!ok) return
+  await DeleteSource(id)
+  await loadSources(1)
+}
+
+async function syncSourcesHandler() {
+  if (addingSource.value) return
+  addingSource.value = true
+  sourceError.value = ''
+  try {
+    await SyncSources()
+    await loadSources(1)
+  } catch (e: any) {
+    sourceError.value = e?.message || String(e)
+  } finally {
+    addingSource.value = false
+  }
+}
 
 const cachePresets = computed(() => [
   { value: 0, label: t('settings.unlimited') },
@@ -215,6 +295,7 @@ function openGithub() {
 
 onMounted(async () => {
   refreshCacheStats()
+  loadSources()
   try {
     betaUpdatesEnabled.value = await GetBetaUpdatesEnabled()
   } catch { /* ignore */ }
@@ -342,6 +423,69 @@ async function handleToggleBetaUpdates(enabled: boolean) {
 
         <div v-if="rescanMessage" class="rescan-status-box">
           {{ rescanMessage }}
+        </div>
+      </section>
+
+      <!-- 3.5 JSON Search Sources Section -->
+      <section class="settings-card">
+        <div class="card-header">
+          <div class="card-icon"><Database :size="18" :stroke-width="1.8" /></div>
+          <div>
+            <h2 class="card-title">{{ t('search.sourcesModalTitle') }}</h2>
+            <p class="card-desc">{{ t('search.sourcesModalDesc') }}</p>
+          </div>
+        </div>
+
+        <div class="sources-add-row">
+          <input
+            v-model="newSourceUrl"
+            type="text"
+            :placeholder="t('search.sourceUrlPlaceholder')"
+            class="custom-input source-url-input"
+            @keyup.enter="addSourceHandler"
+          />
+          <button class="action-btn" @click="addSourceHandler" :disabled="addingSource">
+            <Plus v-if="!addingSource" :size="15" :stroke-width="2" />
+            <span>{{ addingSource ? t('search.addingSource') : t('search.addSourceBtn') }}</span>
+          </button>
+          <button
+            class="secondary-btn"
+            @click="syncSourcesHandler"
+            :disabled="addingSource || sourcesList.length === 0"
+          >
+            <RefreshCw :size="14" :stroke-width="1.8" :class="{ spinning: addingSource }" />
+            <span>{{ t('search.syncAllBtn') }}</span>
+          </button>
+        </div>
+
+        <p v-if="sourceError" class="source-error-msg">{{ sourceError }}</p>
+
+        <div v-if="sourcesList.length === 0" class="sources-empty-box">
+          <p>{{ t('search.noSources') }}</p>
+          <p class="sub">{{ t('search.noSourcesSub') }}</p>
+        </div>
+
+        <div v-else class="folders-list" style="margin-top: 12px; margin-bottom: 0;">
+          <div
+            v-for="src in sourcesList"
+            :key="src.id"
+            class="folder-item"
+          >
+            <div class="source-item-info">
+              <div class="source-item-head">
+                <span class="source-item-name">{{ src.name }}</span>
+                <span class="source-item-count">({{ src.itemCount }} {{ t('search.releases') }})</span>
+              </div>
+              <span class="source-item-url" :title="src.url">{{ src.url }}</span>
+            </div>
+            <button
+              class="folder-delete-btn"
+              :title="t('common.delete')"
+              @click="removeSourceHandler(src.id)"
+            >
+              <Trash2 :size="15" :stroke-width="1.8" />
+            </button>
+          </div>
         </div>
       </section>
 
@@ -1274,6 +1418,77 @@ input:checked + .slider:before {
   font-size: 12px;
   color: var(--text2);
   line-height: 1.45;
+}
+
+.sources-add-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.source-url-input {
+  flex: 1;
+  min-width: 240px;
+  text-align: left;
+  font-family: var(--font-mono);
+}
+
+.source-error-msg {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: #e05a5a;
+}
+
+.sources-empty-box {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  text-align: center;
+  color: var(--text2);
+  font-size: 13px;
+}
+
+.sources-empty-box .sub {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--text3);
+}
+
+.source-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.source-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.source-item-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.source-item-count {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.source-item-url {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 </style>
