@@ -105,6 +105,8 @@ func TestParseTorznabRSS(t *testing.T) {
     <item>
       <title>Daft Punk - Discovery [MP3 320]</title>
       <link>magnet:?xt=urn:btih:1111222233334444555566667777888899990000&amp;dn=Daft+Punk</link>
+      <size></size>
+      <enclosure url="magnet:?xt=urn:btih:1111222233334444555566667777888899990000" length="" type="application/x-bittorrent" />
       <jackettindexer id="1337x">1337x</jackettindexer>
       <torznab:attr name="magneturl" value="magnet:?xt=urn:btih:1111222233334444555566667777888899990000&amp;dn=Daft+Punk" />
       <torznab:attr name="seeders" value="15" />

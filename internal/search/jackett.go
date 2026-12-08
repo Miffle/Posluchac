@@ -532,9 +532,9 @@ func parseTorznabRSS(data []byte, defaultSourceName string) ([]Result, error) {
 			leechers = peers - seeders
 		}
 
-		sizeBytes := item.Size
+		sizeBytes, _ := strconv.ParseInt(strings.TrimSpace(item.Size), 10, 64)
 		if sizeBytes <= 0 {
-			sizeBytes = item.Enclosure.Length
+			sizeBytes, _ = strconv.ParseInt(strings.TrimSpace(item.Enclosure.Length), 10, 64)
 		}
 		if sizeBytes <= 0 {
 			sizeBytes = attrSize
@@ -717,7 +717,7 @@ type torznabAttr struct {
 
 type torznabEnclosure struct {
 	URL    string `xml:"url,attr"`
-	Length int64  `xml:"length,attr"`
+	Length string `xml:"length,attr"`
 	Type   string `xml:"type,attr"`
 }
 
@@ -730,7 +730,7 @@ type torznabItem struct {
 	Title      string           `xml:"title"`
 	GUID       string           `xml:"guid"`
 	Link       string           `xml:"link"`
-	Size       int64            `xml:"size"`
+	Size       string           `xml:"size"`
 	Categories []string         `xml:"category"`
 	Indexer    torznabIndexer   `xml:"jackettindexer"`
 	Enclosure  torznabEnclosure `xml:"enclosure"`
