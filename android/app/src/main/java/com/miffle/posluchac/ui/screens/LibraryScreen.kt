@@ -1,10 +1,7 @@
 package com.miffle.posluchac.ui.screens
 
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -32,21 +29,17 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -79,6 +72,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.miffle.posluchac.data.LocalTrack
 import com.miffle.posluchac.ui.Haptics
+import com.miffle.posluchac.ui.LocalStrings
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
 import com.miffle.posluchac.ui.theme.AccentText
@@ -93,15 +87,14 @@ import java.io.File
 
 @Composable
 fun LibraryScreen(vm: MainViewModel) {
+    val s = LocalStrings.current
     val library by vm.localLibrary.collectAsState()
     val playerState by vm.localPlayerState.collectAsState()
-    val customFolderUri by vm.customFolderUri.collectAsState()
     val isIndexing by vm.isIndexingLibrary.collectAsState()
 
     var subTab by rememberSaveable { mutableIntStateOf(0) } // 0: All, 1: Artists, 2: Favourites, 3: Playlists
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedArtist by rememberSaveable { mutableStateOf<String?>(null) }
-    var showFolderDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var addToPlaylistTrack by remember { mutableStateOf<LocalTrack?>(null) }
     var editingTrack by remember { mutableStateOf<LocalTrack?>(null) }
@@ -113,7 +106,7 @@ fun LibraryScreen(vm: MainViewModel) {
         Haptics.queue(context, added)
         Toast.makeText(
             context,
-            if (added) "Добавлено в очередь" else "Трек уже в очереди",
+            if (added) s.addedToQueue else s.alreadyInQueue,
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -124,17 +117,9 @@ fun LibraryScreen(vm: MainViewModel) {
         vm.toggleFavourite(track.id)
         Toast.makeText(
             context,
-            if (willBeFav) "Добавлено в избранное" else "Убрано из избранного",
+            if (willBeFav) s.addedToFav else s.removedFromFav,
             Toast.LENGTH_SHORT
         ).show()
-    }
-
-    val folderPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            vm.setCustomMusicFolder(uri)
-        }
     }
 
     val q = searchQuery.trim().lowercase()
@@ -151,8 +136,8 @@ fun LibraryScreen(vm: MainViewModel) {
         filteredTracks.filter { it.isFavourite }
     }
 
-    val artistGroups = remember(filteredTracks) {
-        filteredTracks.groupBy { it.artist.ifBlank { "Неизвестный исполнитель" } }
+    val artistGroups = remember(filteredTracks, s.unknownArtist) {
+        filteredTracks.groupBy { it.artist.ifBlank { s.unknownArtist } }
             .toList()
             .sortedBy { it.first.lowercase() }
     }
@@ -169,51 +154,15 @@ fun LibraryScreen(vm: MainViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Медиатека", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Row {
-                val betaUpdates by vm.betaUpdatesEnabled.collectAsState()
-                var showUpdateMenu by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { showUpdateMenu = true }) {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = "Обновления", tint = AccentAmber)
-                    }
-                    DropdownMenu(
-                        expanded = showUpdateMenu,
-                        onDismissRequest = { showUpdateMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Проверить обновления") },
-                            onClick = {
-                                showUpdateMenu = false
-                                vm.checkForUpdates(manual = true)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Бета-обновления (Pre-release)") },
-                            trailingIcon = {
-                                Checkbox(
-                                    checked = betaUpdates,
-                                    onCheckedChange = null
-                                )
-                            },
-                            onClick = {
-                                vm.setBetaUpdatesEnabled(!betaUpdates)
-                            }
-                        )
-                    }
-                }
-                IconButton(onClick = { showFolderDialog = true }) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = "Выбрать папку", tint = AccentAmber)
-                }
-                IconButton(onClick = { vm.refreshLocalLibrary() }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Обновить", tint = AccentAmber)
-                }
+            Text(s.libraryTitle, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = { vm.refreshLocalLibrary() }) {
+                Icon(Icons.Default.Refresh, contentDescription = s.refresh, tint = AccentAmber)
             }
         }
 
         if (isIndexing) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Индексация треков и обложек...", color = AccentAmber, fontSize = 13.sp)
+                Text(s.indexingProgress, color = AccentAmber, fontSize = 13.sp)
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
                     color = AccentAmber
@@ -225,7 +174,7 @@ fun LibraryScreen(vm: MainViewModel) {
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Поиск (трек, артист, альбом)...", fontSize = 13.sp) },
+            placeholder = { Text(s.searchLibraryPlaceholder, fontSize = 13.sp) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -233,10 +182,10 @@ fun LibraryScreen(vm: MainViewModel) {
 
         // Category pills
         val categories = listOf(
-            "Все треки (${filteredTracks.size})",
-            "Исполнители (${artistGroups.size})",
-            "Избранное (${favouriteTracks.size})",
-            "Плейлисты (${library.playlists.size})"
+            s.catAllTracks(filteredTracks.size),
+            s.catArtists(artistGroups.size),
+            s.catFavourites(favouriteTracks.size),
+            s.catPlaylists(library.playlists.size)
         )
         Row(
             modifier = Modifier
@@ -267,7 +216,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 TrackListSection(
                     tracks = filteredTracks,
                     currentTrackId = playerState.currentTrack?.id,
-                    emptyText = "Пока нет локальных треков. Выберите папку с музыкой (иконка папки сверху) или скачайте плейлист с ПК по Wi-Fi.",
+                    emptyText = s.emptyLibraryText,
                     onTrackClick = { idx ->
                         val clicked = filteredTracks[idx]
                         if (playerState.currentTrack?.id == clicked.id) {
@@ -306,7 +255,7 @@ fun LibraryScreen(vm: MainViewModel) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(artist, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            "${tracks.size} треков" + if (albumCount > 0) " • $albumCount альб." else "",
+                                            s.tracksAndAlbums(tracks.size, albumCount),
                                             color = TextSecondary,
                                             fontSize = 12.sp
                                         )
@@ -319,10 +268,10 @@ fun LibraryScreen(vm: MainViewModel) {
                 } else {
                     BackHandler { selectedArtist = null }
                     val artistTracks = artistGroups.find { it.first == activeArtist }?.second.orEmpty()
-                    val albumGroups = remember(artistTracks) {
-                        artistTracks.groupBy { it.album.ifBlank { "Синглы и отдельные треки" } }
+                    val albumGroups = remember(artistTracks, s.singlesAndTracks) {
+                        artistTracks.groupBy { it.album.ifBlank { s.singlesAndTracks } }
                             .toList()
-                            .sortedBy { if (it.first == "Синглы и отдельные треки") 1 else 0 }
+                            .sortedBy { if (it.first == s.singlesAndTracks) 1 else 0 }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -331,13 +280,13 @@ fun LibraryScreen(vm: MainViewModel) {
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             IconButton(onClick = { selectedArtist = null }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = TextPrimary)
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = s.back, tint = TextPrimary)
                             }
                             Text(activeArtist, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (artistTracks.isNotEmpty()) {
                             TextButton(onClick = { vm.playLocalTracks(artistTracks, 0) }) {
-                                Text("Слушать всё", color = AccentAmber)
+                                Text(s.playAll, color = AccentAmber)
                             }
                         }
                     }
@@ -353,10 +302,10 @@ fun LibraryScreen(vm: MainViewModel) {
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(albumName, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                        Text("${albumTracks.size} треков", color = TextMuted, fontSize = 12.sp)
+                                        Text(s.tracksCount(albumTracks.size), color = TextMuted, fontSize = 12.sp)
                                     }
                                     TextButton(onClick = { vm.playLocalTracks(albumTracks, 0) }) {
-                                        Text("Слушать альбом", color = AccentAmber, fontSize = 12.sp)
+                                        Text(s.playAlbum, color = AccentAmber, fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -386,7 +335,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 TrackListSection(
                     tracks = favouriteTracks,
                     currentTrackId = playerState.currentTrack?.id,
-                    emptyText = "Избранных треков пока нет. Нажмите на сердечко рядом с песней.",
+                    emptyText = s.emptyFavouritesText,
                     onTrackClick = { idx ->
                         val clicked = favouriteTracks[idx]
                         if (playerState.currentTrack?.id == clicked.id) {
@@ -411,13 +360,13 @@ fun LibraryScreen(vm: MainViewModel) {
                     TextButton(onClick = { showCreatePlaylistDialog = true }) {
                         Icon(Icons.Default.Add, contentDescription = null, tint = AccentAmber, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Новый плейлист", color = AccentAmber)
+                        Text(s.newPlaylist, color = AccentAmber)
                     }
                 }
                 if (library.playlists.isEmpty()) {
                     Card(colors = CardDefaults.cardColors(containerColor = SurfaceCard), shape = RoundedCornerShape(12.dp)) {
                         Text(
-                            "Плейлистов пока нет. Создайте новый или скачайте плейлист с ПК.",
+                            s.emptyPlaylistsText,
                             color = TextSecondary,
                             fontSize = 14.sp,
                             modifier = Modifier.padding(16.dp)
@@ -441,7 +390,7 @@ fun LibraryScreen(vm: MainViewModel) {
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(pl.name, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                                        Text("${pl.trackIds.size} треков", color = TextSecondary, fontSize = 12.sp)
+                                        Text(s.tracksCount(pl.trackIds.size), color = TextSecondary, fontSize = 12.sp)
                                     }
                                     Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = AccentAmber)
                                 }
@@ -453,70 +402,17 @@ fun LibraryScreen(vm: MainViewModel) {
         }
     }
 
-    // Custom Folder Dialog
-    if (showFolderDialog) {
-        val folderLabel = customFolderUri?.let {
-            Uri.decode(it).substringAfterLast(':').ifBlank { it }
-        } ?: "Стандартная папка приложения (Music/Posluchac)"
-
-        AlertDialog(
-            onDismissRequest = { showFolderDialog = false },
-            title = { Text("Папка медиатеки и загрузок") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Выбранная папка индексируется автоматически, и новые треки с ПК будут сохраняться в неё.",
-                        color = TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    Text(
-                        text = "Текущая: $folderLabel",
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showFolderDialog = false
-                        folderPickerLauncher.launch(null)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = AccentText)
-                ) {
-                    Text("Выбрать папку")
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (customFolderUri != null) {
-                        TextButton(onClick = {
-                            vm.setCustomMusicFolder(null)
-                            showFolderDialog = false
-                        }) {
-                            Text("Сбросить")
-                        }
-                    }
-                    TextButton(onClick = { showFolderDialog = false }) {
-                        Text("Закрыть")
-                    }
-                }
-            }
-        )
-    }
-
     // Create Playlist Dialog
     if (showCreatePlaylistDialog) {
         var newName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreatePlaylistDialog = false },
-            title = { Text("Новый плейлист") },
+            title = { Text(s.newPlaylist) },
             text = {
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
-                    label = { Text("Название") },
+                    label = { Text(s.playlistNameLabel) },
                     singleLine = true
                 )
             },
@@ -527,10 +423,10 @@ fun LibraryScreen(vm: MainViewModel) {
                         showCreatePlaylistDialog = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = AccentText)
-                ) { Text("Создать") }
+                ) { Text(s.createBtn) }
             },
             dismissButton = {
-                TextButton(onClick = { showCreatePlaylistDialog = false }) { Text("Отмена") }
+                TextButton(onClick = { showCreatePlaylistDialog = false }) { Text(s.cancel) }
             }
         )
     }
@@ -539,10 +435,10 @@ fun LibraryScreen(vm: MainViewModel) {
     addToPlaylistTrack?.let { tr ->
         AlertDialog(
             onDismissRequest = { addToPlaylistTrack = null },
-            title = { Text("Добавить в плейлист") },
+            title = { Text(s.addToPlaylistTitle) },
             text = {
                 if (library.playlists.isEmpty()) {
-                    Text("Сначала создайте плейлист во вкладке «Плейлисты».", color = TextSecondary)
+                    Text(s.createPlaylistHint, color = TextSecondary)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         library.playlists.forEach { pl ->
@@ -567,7 +463,7 @@ fun LibraryScreen(vm: MainViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { addToPlaylistTrack = null }) { Text("Закрыть") }
+                TextButton(onClick = { addToPlaylistTrack = null }) { Text(s.close) }
             }
         )
     }
@@ -579,25 +475,25 @@ fun LibraryScreen(vm: MainViewModel) {
         var albumInput by remember(tr.id) { mutableStateOf(tr.album) }
         AlertDialog(
             onDismissRequest = { editingTrack = null },
-            title = { Text("Редактировать теги") },
+            title = { Text(s.editTagsTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = titleInput,
                         onValueChange = { titleInput = it },
-                        label = { Text("Название") },
+                        label = { Text(s.trackTitleLabel) },
                         singleLine = true
                     )
                     OutlinedTextField(
                         value = artistInput,
                         onValueChange = { artistInput = it },
-                        label = { Text("Исполнитель") },
+                        label = { Text(s.trackArtistLabel) },
                         singleLine = true
                     )
                     OutlinedTextField(
                         value = albumInput,
                         onValueChange = { albumInput = it },
-                        label = { Text("Альбом") },
+                        label = { Text(s.trackAlbumLabel) },
                         singleLine = true
                     )
                 }
@@ -609,7 +505,7 @@ fun LibraryScreen(vm: MainViewModel) {
                         editingTrack = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = AccentText)
-                ) { Text("Сохранить") }
+                ) { Text(s.save) }
             },
             dismissButton = {
                 Row {
@@ -619,9 +515,9 @@ fun LibraryScreen(vm: MainViewModel) {
                     }) {
                         Icon(Icons.Default.Delete, contentDescription = null, tint = DangerRed, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Удалить", color = DangerRed)
+                        Text(s.delete, color = DangerRed)
                     }
-                    TextButton(onClick = { editingTrack = null }) { Text("Отмена") }
+                    TextButton(onClick = { editingTrack = null }) { Text(s.cancel) }
                 }
             }
         )
@@ -632,10 +528,10 @@ fun LibraryScreen(vm: MainViewModel) {
         var deleteFile by remember(tr.id) { mutableStateOf(true) }
         AlertDialog(
             onDismissRequest = { deletingTrack = null },
-            title = { Text("Удаление трека") },
+            title = { Text(s.deleteTrackTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Удалить «${tr.title}»?", color = TextPrimary)
+                    Text(s.deleteTrackConfirm(tr.title), color = TextPrimary)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -643,7 +539,7 @@ fun LibraryScreen(vm: MainViewModel) {
                             .clickable { deleteFile = !deleteFile }
                     ) {
                         Checkbox(checked = deleteFile, onCheckedChange = { deleteFile = it })
-                        Text("Также удалить файл с устройства", color = TextSecondary, fontSize = 13.sp)
+                        Text(s.deleteTrackFileAlso, color = TextSecondary, fontSize = 13.sp)
                     }
                 }
             },
@@ -654,10 +550,10 @@ fun LibraryScreen(vm: MainViewModel) {
                         deletingTrack = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = DangerRed, contentColor = TextPrimary)
-                ) { Text("Удалить") }
+                ) { Text(s.delete) }
             },
             dismissButton = {
-                TextButton(onClick = { deletingTrack = null }) { Text("Отмена") }
+                TextButton(onClick = { deletingTrack = null }) { Text(s.cancel) }
             }
         )
     }
@@ -675,6 +571,7 @@ private fun TrackListSection(
     onAddToPlaylist: (LocalTrack) -> Unit,
     onPlayAll: (() -> Unit)?
 ) {
+    val s = LocalStrings.current
     if (tracks.isEmpty()) {
         Card(
             colors = CardDefaults.cardColors(containerColor = SurfaceCard),
@@ -695,7 +592,7 @@ private fun TrackListSection(
                     TextButton(onClick = onPlayAll) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, tint = AccentAmber)
                         Spacer(Modifier.width(4.dp))
-                        Text("Слушать всё", color = AccentAmber)
+                        Text(s.playAll, color = AccentAmber)
                     }
                 }
             }
@@ -724,6 +621,7 @@ private fun TrackItemCard(
     onEditTags: () -> Unit,
     onAddToPlaylist: () -> Unit
 ) {
+    val s = LocalStrings.current
     val context = LocalContext.current
     val dismissState = rememberSwipeToDismissBoxState(
         positionalThreshold = { totalDistance -> totalDistance * 0.10f },
@@ -771,10 +669,10 @@ private fun TrackItemCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = AccentAmber)
                         Spacer(Modifier.width(6.dp))
-                        Text("В очередь", color = AccentAmber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(s.swipeToQueue, color = AccentAmber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 } else if (dir == SwipeToDismissBoxValue.EndToStart) {
-                    val label = if (track.isFavourite) "Убрать из избранного" else "В избранное"
+                    val label = if (track.isFavourite) s.swipeRemoveFav else s.swipeAddFav
                     val favIcon = if (track.isFavourite) Icons.Default.FavoriteBorder else Icons.Default.Favorite
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(label, color = DangerRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -824,7 +722,7 @@ private fun TrackItemCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        track.artist.ifBlank { "Неизвестный исполнитель" },
+                        track.artist.ifBlank { s.unknownArtist },
                         color = TextSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -834,7 +732,7 @@ private fun TrackItemCard(
                 IconButton(onClick = onEditTags, modifier = Modifier.size(34.dp)) {
                     Icon(
                         Icons.Default.Edit,
-                        contentDescription = "Редактировать теги",
+                        contentDescription = s.editTagsDesc,
                         tint = TextMuted,
                         modifier = Modifier.size(18.dp)
                     )
@@ -842,7 +740,7 @@ private fun TrackItemCard(
                 IconButton(onClick = onToggleFav, modifier = Modifier.size(34.dp)) {
                     Icon(
                         imageVector = if (track.isFavourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Избранное",
+                        contentDescription = s.favouritesDesc,
                         tint = if (track.isFavourite) DangerRed else TextMuted,
                         modifier = Modifier.size(18.dp)
                     )
@@ -850,7 +748,7 @@ private fun TrackItemCard(
                 IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(34.dp)) {
                     Icon(
                         Icons.AutoMirrored.Filled.PlaylistAdd,
-                        contentDescription = "В плейлист",
+                        contentDescription = s.addToPlaylistDesc,
                         tint = TextMuted,
                         modifier = Modifier.size(18.dp)
                     )

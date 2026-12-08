@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.miffle.posluchac.data.LanClient
 import com.miffle.posluchac.ui.Haptics
+import com.miffle.posluchac.ui.LocalStrings
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
 import com.miffle.posluchac.ui.theme.AccentText
@@ -79,6 +80,7 @@ import com.miffle.posluchac.ui.theme.TextSecondary
 
 @Composable
 fun RemoteScreen(vm: MainViewModel) {
+    val s = LocalStrings.current
     val host by vm.host.collectAsState()
     val port by vm.port.collectAsState()
     val pin by vm.pin.collectAsState()
@@ -129,11 +131,11 @@ fun RemoteScreen(vm: MainViewModel) {
                 TextButton(onClick = { vm.disconnectPc() }) {
                     Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp), tint = TextSecondary)
                     Spacer(Modifier.width(4.dp))
-                    Text("Отключиться", color = TextSecondary, fontSize = 13.sp)
+                    Text(s.disconnect, color = TextSecondary, fontSize = 13.sp)
                 }
             }
         } else {
-            Text("Пульт ПК (LAN)", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(s.remoteTitle, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
 
             Card(
                 colors = CardDefaults.cardColors(containerColor = SurfaceCard),
@@ -146,7 +148,7 @@ fun RemoteScreen(vm: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Подключение к ПК",
+                            text = s.pcConnection,
                             color = TextPrimary,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp
@@ -158,7 +160,7 @@ fun RemoteScreen(vm: MainViewModel) {
                                 Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
                             Spacer(Modifier.width(6.dp))
-                            Text("Найти ПК")
+                            Text(s.findPc)
                         }
                     }
 
@@ -179,7 +181,7 @@ fun RemoteScreen(vm: MainViewModel) {
                                     Text(d.name.ifBlank { "Posluchac PC" }, color = TextPrimary, fontWeight = FontWeight.Medium)
                                     Text("${d.ip}:${d.port} • v${d.version}", color = TextSecondary, fontSize = 12.sp)
                                 }
-                                Text("Выбрать", color = AccentAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(s.choose, color = AccentAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -188,7 +190,7 @@ fun RemoteScreen(vm: MainViewModel) {
                         OutlinedTextField(
                             value = host,
                             onValueChange = { vm.updateConnectionFields(it, port, pin) },
-                            label = { Text("IP-адрес ПК") },
+                            label = { Text(s.pcIpLabel) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Uri,
@@ -199,7 +201,7 @@ fun RemoteScreen(vm: MainViewModel) {
                         OutlinedTextField(
                             value = pin,
                             onValueChange = { vm.updateConnectionFields(host, port, it) },
-                            label = { Text("PIN") },
+                            label = { Text(s.pinLabel) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Number,
@@ -230,7 +232,7 @@ fun RemoteScreen(vm: MainViewModel) {
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Подключиться")
+                        Text(s.connectBtn)
                     }
                 }
             }
@@ -268,7 +270,7 @@ fun RemoteScreen(vm: MainViewModel) {
                     }
 
                     Text(
-                        text = track?.title?.ifBlank { track.fileName } ?: "Ничего не играет",
+                        text = track?.title?.ifBlank { track.fileName } ?: s.nothingPlaying,
                         color = TextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -276,7 +278,7 @@ fun RemoteScreen(vm: MainViewModel) {
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track?.artist?.ifBlank { "Неизвестный исполнитель" } ?: "Posluchac Desktop",
+                        text = track?.artist?.ifBlank { s.unknownArtist } ?: "Posluchac Desktop",
                         color = TextSecondary,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -370,7 +372,7 @@ fun RemoteScreen(vm: MainViewModel) {
 
                     if (showLyrics) {
                         val text = lyrics?.plainLyrics?.ifBlank { lyrics?.syncedLyrics.orEmpty() }
-                            ?: "Текст песни не найден"
+                            ?: s.lyricsNotFound
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
