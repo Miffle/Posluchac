@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/user/torrent-player/internal/library"
+	"github.com/user/torrent-player/internal/logger"
 	"github.com/user/torrent-player/internal/lyrics"
 	"github.com/user/torrent-player/internal/search"
 	"github.com/user/torrent-player/internal/share"
@@ -26,6 +27,7 @@ var (
 	inited  bool
 	db      *library.DB
 	srcMgr  *sources.Manager
+	jackett *search.JackettManager
 	scraper *sources.Scraper
 	engine  *torrentpkg.Engine
 	lyrCli  *lyrics.Client
@@ -64,6 +66,12 @@ func Init(dataDir, downloadDir string) string {
 	}
 	srcMgr.StartAutoSync()
 
+	if jm, jErr := search.NewJackettManager(sqlDB); jErr != nil {
+		logger.Warn("jackett", "init jackett manager: %v", jErr)
+	} else {
+		jackett = jm
+	}
+
 	scraper = sources.NewScraper()
 	lyrCli = lyrics.NewClient()
 
@@ -93,33 +101,70 @@ func Close() {
 	if db != nil {
 		_ = db.Close()
 	}
+	jackett = nil
 	inited = false
 }
 
-// Search queries local JSON sources (FTS5) and returns a JSON array of search.Result.
+// Search queries local JSON sources (FTS5) and configured Jackett/Torznab endpoints in parallel,
+// returning a JSON array of search.Result.
 func Search(query, formatFilter string) string {
-	if srcMgr == nil {
+	if srcMgr == nil && jackett == nil {
 		return "[]"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+	trimmed := strings.TrimSpace(query)
+	cleanQuery, detectedFilter := sources.ParseQueryAndFilter(trimmed, formatFilter)
+	if detectedFilter != "" {
+		formatFilter = detectedFilter
+	}
+	isMagnetQuery := strings.HasPrefix(strings.ToLower(cleanQuery), "magnet:")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 
-	srcResults := srcMgr.Search(ctx, query, formatFilter, 50)
-	if len(srcResults) == 0 {
-		return "[]"
+	var (
+		wg             sync.WaitGroup
+		srcResults     []search.Result
+		jackettResults []search.Result
+	)
+	if srcMgr != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			srcResults = srcMgr.Search(ctx, query, formatFilter, 50)
+		}()
 	}
+	if jackett != nil && cleanQuery != "" && !isMagnetQuery {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			jackettQuery := cleanQuery
+			if srcMgr != nil {
+				if corrected, ok := srcMgr.CorrectQuery(ctx, cleanQuery); ok {
+					jackettQuery = corrected
+				}
+			}
+			if formatFilter == "lossless" || formatFilter == "flac" {
+				jackettQuery += " flac"
+			} else if formatFilter == "mp3_320" || formatFilter == "320" {
+				jackettQuery += " 320"
+			}
+			jackettResults = jackett.SearchAll(ctx, jackettQuery, 40)
+		}()
+	}
+	wg.Wait()
 
-	if scraper != nil {
+	if scraper != nil && len(srcResults) > 0 {
 		limit := len(srcResults)
 		if limit > 30 {
 			limit = 30
 		}
 		trackerSet := map[string]bool{
-			"udp://tracker.opentrackr.org:1337":      true,
-			"udp://open.stealth.si:80":               true,
-			"udp://tracker.openbittorrent.com:6969":  true,
-			"udp://exodus.desync.com:6969":           true,
-			"udp://tracker.torrent.eu.org:451":       true,
+			"udp://tracker.opentrackr.org:1337":     true,
+			"udp://open.stealth.si:80":              true,
+			"udp://tracker.openbittorrent.com:6969": true,
+			"udp://exodus.desync.com:6969":          true,
+			"udp://tracker.torrent.eu.org:451":      true,
 		}
 		var hexList []string
 		seenHex := make(map[string]bool)
@@ -153,7 +198,79 @@ func Search(query, formatFilter string) string {
 		}
 	}
 
-	return toJSON(srcResults)
+	results := mergeSearchResults(srcResults, jackettResults, cleanQuery, formatFilter)
+	if len(results) == 0 {
+		return "[]"
+	}
+	return toJSON(results)
+}
+
+func mergeSearchResults(srcResults, jackettResults []search.Result, cleanQuery, formatFilter string) []search.Result {
+	if len(jackettResults) == 0 {
+		return srcResults
+	}
+
+	seenHashes := make(map[string]bool, len(srcResults))
+	seenURLs := make(map[string]bool)
+	for _, r := range srcResults {
+		if h := resultInfoHash(r); h != "" {
+			seenHashes[h] = true
+		}
+	}
+
+	var requiredTokens []string
+	for _, tok := range sources.ExtractTokens(cleanQuery) {
+		tLower := strings.ToLower(tok)
+		if !sources.IsFormatStopword(tLower) && len(tok) >= 3 {
+			requiredTokens = append(requiredTokens, tLower)
+		}
+	}
+
+	results := make([]search.Result, 0, len(srcResults)+len(jackettResults))
+	results = append(results, srcResults...)
+
+	for _, r := range jackettResults {
+		if formatFilter != "" && formatFilter != "all" {
+			if !sources.MatchesFormat(r.Title, formatFilter) &&
+				!(r.Category != "" && sources.MatchesFormat(r.Category, formatFilter)) {
+				continue
+			}
+		}
+		if len(requiredTokens) >= 2 {
+			rTitleLower := strings.ToLower(r.Title)
+			matchedAll := true
+			for _, tok := range requiredTokens {
+				if !strings.Contains(rTitleLower, tok) {
+					matchedAll = false
+					break
+				}
+			}
+			if !matchedAll {
+				continue
+			}
+		}
+		if h := resultInfoHash(r); h != "" {
+			if seenHashes[h] {
+				continue
+			}
+			seenHashes[h] = true
+		}
+		if u := strings.ToLower(strings.TrimSpace(r.TorrentURL)); u != "" {
+			if seenURLs[u] {
+				continue
+			}
+			seenURLs[u] = true
+		}
+		results = append(results, r)
+	}
+	return results
+}
+
+func resultInfoHash(r search.Result) string {
+	if h := sources.ExtractInfoHash(r.InfoHash); h != "" {
+		return h
+	}
+	return sources.ExtractInfoHash(r.MagnetURI)
 }
 
 // ListSources returns a JSON array of configured JSON sources.
@@ -202,12 +319,75 @@ func SyncSources() string {
 	return ""
 }
 
-// AddFromResultPending inspects a torrent magnet/infohash and returns its audio file list as JSON.
-func AddFromResultPending(magnetURI, title string) string {
+// ListJackettSources returns a JSON array of configured Jackett / Torznab endpoints.
+func ListJackettSources() string {
+	if jackett == nil {
+		return "[]"
+	}
+	list, err := jackett.ListSources()
+	if err != nil || len(list) == 0 {
+		return "[]"
+	}
+	return toJSON(list)
+}
+
+// AddJackettSource validates and registers a Jackett / Torznab endpoint.
+// Returns JSON {"source": ..., "error": "..."}.
+func AddJackettSource(rawURL, apiKey, name string) string {
+	if jackett == nil {
+		return toJSON(map[string]string{"error": "not initialized"})
+	}
+	src, err := jackett.AddSource(rawURL, apiKey, name)
+	if err != nil {
+		return toJSON(map[string]string{"error": err.Error()})
+	}
+	return toJSON(map[string]any{"source": src})
+}
+
+// DeleteJackettSource removes a Jackett / Torznab endpoint by ID.
+// Returns empty string on success or error text.
+func DeleteJackettSource(id int64) string {
+	if jackett == nil {
+		return "not initialized"
+	}
+	if err := jackett.DeleteSource(id); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// AddFromResultPending inspects a torrent magnet, infohash, or HTTP(S) .torrent URL
+// and returns its audio file list as JSON.
+func AddFromResultPending(magnetOrURL, title string) string {
 	if engine == nil {
 		return toJSON(map[string]string{"error": "torrent engine not initialized"})
 	}
-	infoHash, files, err := engine.AddMagnetPending(magnetURI)
+
+	trimmed := strings.TrimSpace(magnetOrURL)
+	lower := strings.ToLower(trimmed)
+
+	var (
+		infoHash string
+		files    []torrentpkg.FileInfo
+		err      error
+	)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+
+		resolvedMagnet, data, dlErr := search.ResolveTorrentURL(ctx, trimmed)
+		if dlErr != nil {
+			return toJSON(map[string]string{"error": dlErr.Error()})
+		}
+		if resolvedMagnet != "" {
+			infoHash, files, err = engine.AddMagnetPending(resolvedMagnet)
+		} else {
+			infoHash, files, err = addTorrentBytesPending(data)
+		}
+	} else {
+		infoHash, files, err = engine.AddMagnetPending(magnetOrURL)
+	}
+
 	if err != nil {
 		return toJSON(map[string]string{"error": err.Error()})
 	}
@@ -219,6 +399,24 @@ func AddFromResultPending(magnetURI, title string) string {
 		"name":     title,
 		"files":    files,
 	})
+}
+
+func addTorrentBytesPending(data []byte) (string, []torrentpkg.FileInfo, error) {
+	tmp, err := os.CreateTemp("", "posluchac-*.torrent")
+	if err != nil {
+		return "", nil, err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return "", nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", nil, err
+	}
+	return engine.AddTorrentFilePending(tmpPath)
 }
 
 // DownloadSelectedFiles starts downloading the chosen files (JSON string array of paths).

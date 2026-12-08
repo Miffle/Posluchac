@@ -586,6 +586,71 @@ func (l *DB) DeleteTracksInFolder(folderPath string) error {
 	return err
 }
 
+// MoveTracksDirectory rewrites stored file_path and cover_path prefixes from oldDir to newDir
+// inside a single transaction when migrating downloaded music between folders.
+func (l *DB) MoveTracksDirectory(oldDir, newDir string) error {
+	oldClean := filepath.Clean(strings.TrimSpace(oldDir))
+	newClean := filepath.Clean(strings.TrimSpace(newDir))
+	if oldClean == "" || newClean == "" || strings.EqualFold(oldClean, newClean) {
+		return nil
+	}
+
+	tx, err := l.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`SELECT id, file_path, cover_path FROM tracks`)
+	if err != nil {
+		return err
+	}
+	type trackUpdate struct {
+		id        int64
+		filePath  string
+		coverPath string
+	}
+	var updates []trackUpdate
+	sep := string(filepath.Separator)
+
+	replacePrefix := func(p string) (string, bool) {
+		if p == "" {
+			return p, false
+		}
+		clean := filepath.Clean(p)
+		if strings.EqualFold(clean, oldClean) {
+			return newClean, true
+		}
+		oldPrefix := oldClean + sep
+		if len(clean) > len(oldPrefix) && strings.EqualFold(clean[:len(oldPrefix)], oldPrefix) {
+			return filepath.Join(newClean, clean[len(oldPrefix):]), true
+		}
+		return p, false
+	}
+
+	for rows.Next() {
+		var id int64
+		var fp, cp string
+		if scanErr := rows.Scan(&id, &fp, &cp); scanErr != nil {
+			rows.Close()
+			return scanErr
+		}
+		newFP, okFP := replacePrefix(fp)
+		newCP, okCP := replacePrefix(cp)
+		if okFP || okCP {
+			updates = append(updates, trackUpdate{id: id, filePath: newFP, coverPath: newCP})
+		}
+	}
+	rows.Close()
+
+	for _, u := range updates {
+		if _, err := tx.Exec(`UPDATE tracks SET file_path = ?, cover_path = ? WHERE id = ?`, u.filePath, u.coverPath, u.id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // Close closes the database connection.
 func (l *DB) Close() error { return l.db.Close() }
 

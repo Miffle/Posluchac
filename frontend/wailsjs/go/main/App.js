@@ -54,12 +54,12 @@ export function CheckForUpdates() {
   return window['go']['main']['App']['CheckForUpdates']();
 }
 
-export function ChooseDownloadDirDialog() {
-  return window['go']['main']['App']['ChooseDownloadDirDialog']();
+export function ChooseDownloadDirDialog(arg1) {
+  return window['go']['main']['App']['ChooseDownloadDirDialog'](arg1);
 }
 
-export function ChooseLibraryFolderDialog() {
-  return window['go']['main']['App']['ChooseLibraryFolderDialog']();
+export function ChooseLibraryFolderDialog(arg1) {
+  return window['go']['main']['App']['ChooseLibraryFolderDialog'](arg1);
 }
 
 export function ClearLogs() {
@@ -254,6 +254,10 @@ export function OpenLogsFolder() {
   return window['go']['main']['App']['OpenLogsFolder']();
 }
 
+export function OpenTorrentFolder(arg1) {
+  return window['go']['main']['App']['OpenTorrentFolder'](arg1);
+}
+
 export function Pause() {
   return window['go']['main']['App']['Pause']();
 }
@@ -348,6 +352,10 @@ export function SetDiscordRPCEnabled(arg1) {
 
 export function SetDownloadDir(arg1) {
   return window['go']['main']['App']['SetDownloadDir'](arg1);
+}
+
+export function SetDownloadDirWithMigration(arg1, arg2) {
+  return window['go']['main']['App']['SetDownloadDirWithMigration'](arg1, arg2);
 }
 
 export function SetInitialDeepLink(arg1) {

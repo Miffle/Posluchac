@@ -100,3 +100,56 @@ func TestSetDefaultFolder(t *testing.T) {
 		t.Errorf("expected error for empty folder path")
 	}
 }
+
+func TestMoveTracksDirectory(t *testing.T) {
+	tmpDir := t.TempDir()
+	db, err := Open(filepath.Join(tmpDir, "test_move.db"))
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer db.Close()
+
+	oldDir := filepath.Join(tmpDir, "OldMusic")
+	newDir := filepath.Join(tmpDir, "NewMusic")
+
+	id1, err := db.AddTrack(Track{
+		InfoHash:  "h1",
+		FilePath:  filepath.Join(oldDir, "Artist", "01.flac"),
+		FileName:  "01.flac",
+		CoverPath: filepath.Join(oldDir, "Artist", "cover.jpg"),
+	})
+	if err != nil {
+		t.Fatalf("AddTrack 1: %v", err)
+	}
+	otherPath := filepath.Join(tmpDir, "Other", "02.mp3")
+	id2, err := db.AddTrack(Track{
+		InfoHash: "h2",
+		FilePath: otherPath,
+		FileName: "02.mp3",
+	})
+	if err != nil {
+		t.Fatalf("AddTrack 2: %v", err)
+	}
+
+	if err := db.MoveTracksDirectory(oldDir, newDir); err != nil {
+		t.Fatalf("MoveTracksDirectory: %v", err)
+	}
+
+	tr1, err := db.GetTrack(id1)
+	if err != nil {
+		t.Fatalf("GetTrack 1: %v", err)
+	}
+	wantFP := filepath.Join(newDir, "Artist", "01.flac")
+	wantCP := filepath.Join(newDir, "Artist", "cover.jpg")
+	if tr1.FilePath != wantFP || tr1.CoverPath != wantCP {
+		t.Fatalf("expected moved track paths (%q, %q), got (%q, %q)", wantFP, wantCP, tr1.FilePath, tr1.CoverPath)
+	}
+
+	tr2, err := db.GetTrack(id2)
+	if err != nil {
+		t.Fatalf("GetTrack 2: %v", err)
+	}
+	if tr2.FilePath != otherPath {
+		t.Fatalf("expected untouched track path %q, got %q", otherPath, tr2.FilePath)
+	}
+}

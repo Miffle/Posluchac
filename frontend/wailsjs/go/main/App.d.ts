@@ -37,9 +37,9 @@ export function CancelPendingTorrent(arg1:string):Promise<void>;
 
 export function CheckForUpdates():Promise<updater.UpdateInfo>;
 
-export function ChooseDownloadDirDialog():Promise<string>;
+export function ChooseDownloadDirDialog(arg1:string):Promise<string>;
 
-export function ChooseLibraryFolderDialog():Promise<string>;
+export function ChooseLibraryFolderDialog(arg1:string):Promise<string>;
 
 export function ClearLogs():Promise<void>;
 
@@ -137,6 +137,8 @@ export function OpenFileInFolder(arg1:string,arg2:string):Promise<void>;
 
 export function OpenLogsFolder():Promise<void>;
 
+export function OpenTorrentFolder(arg1:string):Promise<void>;
+
 export function Pause():Promise<void>;
 
 export function PauseTorrent(arg1:string):Promise<void>;
@@ -184,6 +186,8 @@ export function SetDevMode(arg1:boolean):Promise<void>;
 export function SetDiscordRPCEnabled(arg1:boolean):Promise<void>;
 
 export function SetDownloadDir(arg1:string):Promise<string>;
+
+export function SetDownloadDirWithMigration(arg1:string,arg2:boolean):Promise<string>;
 
 export function SetInitialDeepLink(arg1:string):Promise<void>;
 

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { onMounted, onUnmounted, computed, ref, watch } from 'vue'
+import { onMounted, computed, ref } from 'vue'
 import {
   SlidersHorizontal,
   Globe,
@@ -7,45 +7,25 @@ import {
   FolderOpen,
   Library,
   RefreshCw,
-  Gauge,
-  ArrowDown,
-  ArrowUp,
   Gamepad2,
   Smartphone,
   Info,
   ExternalLink,
   Trash2,
-  Check,
-  Database,
-  Plus,
-  Server,
-  Terminal,
-  Copy
+  Check
 } from 'lucide-vue-next'
 import { useSettingsStore, type Language, type LibraryFolder } from '../store/settings'
 import { useUpdaterStore } from '../store/updater'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
-import { EventsOn } from '../../wailsjs/runtime/runtime'
+import { promptAndChangeDownloadDir } from '../utils/downloadDir'
+import SettingsSourcesCard from './settings/SettingsSourcesCard.vue'
+import SettingsBandwidthCard from './settings/SettingsBandwidthCard.vue'
+import SettingsDevLogsCard from './settings/SettingsDevLogsCard.vue'
 import {
   OpenExternalURL,
-  GetCacheStats,
-  SetCacheLimitMB,
-  ClearTorrentCache,
   GetBetaUpdatesEnabled,
-  SetBetaUpdatesEnabled,
-  ListSources,
-  AddSource,
-  DeleteSource,
-  SyncSources,
-  ListJackettSources,
-  AddJackettSource,
-  DeleteJackettSource,
-  IsDevMode,
-  GetLogs,
-  ClearLogs,
-  OpenLogsFolder,
-  ExportDiagnosticReport
+  SetBetaUpdatesEnabled
 } from '../../wailsjs/go/main/App'
 
 const settings = useSettingsStore()
@@ -53,244 +33,8 @@ const updater = useUpdaterStore()
 const dialog = useDialogStore()
 const { t } = useI18n()
 
-const customDlInput = ref('')
-const customUlInput = ref('')
-const isCustomDl = ref(false)
-const isCustomUl = ref(false)
 const rescanMessage = ref('')
-const cacheSizeBytes = ref(0)
-const cacheLimitMB = ref(0)
-const isClearingCache = ref(false)
-const cacheMessage = ref('')
 const betaUpdatesEnabled = ref(false)
-
-interface LogEntryItem {
-  timestamp: string
-  level: string
-  scope: string
-  message: string
-}
-
-const devMode = ref(false)
-const devLogs = ref<LogEntryItem[]>([])
-const devLevelFilter = ref<'ALL' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR'>('ALL')
-let stopDevListener: (() => void) | null = null
-
-const filteredDevLogs = computed(() => {
-  const list = devLevelFilter.value === 'ALL'
-    ? devLogs.value
-    : devLogs.value.filter(e => e.level === devLevelFilter.value)
-  return [...list].reverse()
-})
-
-async function refreshDevLogs() {
-  if (!devMode.value) return
-  try {
-    const res = await GetLogs(400)
-    devLogs.value = (res || []) as LogEntryItem[]
-  } catch { /* ignore */ }
-}
-
-async function copyDiagnosticReportHandler() {
-  try {
-    const report = await ExportDiagnosticReport()
-    await navigator.clipboard.writeText(report)
-    dialog.toast(t('settings.devCopiedToast'), 'success')
-  } catch (e: any) {
-    dialog.toast(e?.message || String(e), 'error')
-  }
-}
-
-async function clearDevLogsHandler() {
-  try {
-    await ClearLogs()
-    devLogs.value = []
-  } catch { /* ignore */ }
-}
-
-async function openLogsFolderHandler() {
-  try {
-    await OpenLogsFolder()
-  } catch { /* ignore */ }
-}
-
-interface SourceItem {
-  id: number
-  name: string
-  url: string
-  itemCount: number
-  updatedAt: string
-}
-
-const sourcesList = ref<SourceItem[]>([])
-const newSourceUrl = ref('')
-const addingSource = ref(false)
-const sourceError = ref('')
-
-interface JackettSourceItem {
-  id: number
-  name: string
-  url: string
-  createdAt: string
-}
-
-const jackettList = ref<JackettSourceItem[]>([])
-const newJackettUrl = ref('')
-const newJackettApiKey = ref('')
-const newJackettName = ref('')
-const addingJackett = ref(false)
-const jackettError = ref('')
-
-async function loadJackettSources() {
-  try {
-    const res = await ListJackettSources()
-    jackettList.value = (res || []) as JackettSourceItem[]
-  } catch { /* ignore */ }
-}
-
-async function addJackettHandler() {
-  if (!newJackettUrl.value.trim() || addingJackett.value) return
-  addingJackett.value = true
-  jackettError.value = ''
-  try {
-    await AddJackettSource(
-      newJackettUrl.value.trim(),
-      newJackettApiKey.value.trim(),
-      newJackettName.value.trim()
-    )
-    newJackettUrl.value = ''
-    newJackettApiKey.value = ''
-    newJackettName.value = ''
-    await loadJackettSources()
-  } catch (e: any) {
-    jackettError.value = e?.message || String(e)
-  } finally {
-    addingJackett.value = false
-  }
-}
-
-async function removeJackettHandler(id: number) {
-  const ok = await dialog.confirm({
-    title: t('search.deleteJackettConfirmTitle'),
-    message: t('search.deleteJackettConfirmMsg'),
-    confirmText: t('common.delete'),
-    danger: true
-  })
-  if (!ok) return
-  await DeleteJackettSource(id)
-  await loadJackettSources()
-}
-
-async function loadSources(retries = 2) {
-  for (let i = 0; i < retries; i++) {
-    try {
-      const res = await ListSources()
-      sourcesList.value = (res || []) as SourceItem[]
-      if (sourcesList.value.length > 0) return
-    } catch { /* ignore */ }
-    if (i < retries - 1) {
-      await new Promise(r => setTimeout(r, 600))
-    }
-  }
-}
-
-async function addSourceHandler() {
-  if (!newSourceUrl.value.trim() || addingSource.value) return
-  addingSource.value = true
-  sourceError.value = ''
-  try {
-    await AddSource(newSourceUrl.value.trim())
-    newSourceUrl.value = ''
-    await loadSources(1)
-  } catch (e: any) {
-    sourceError.value = e?.message || String(e)
-  } finally {
-    addingSource.value = false
-  }
-}
-
-async function removeSourceHandler(id: number) {
-  const ok = await dialog.confirm({
-    title: t('search.deleteSourceConfirmTitle'),
-    message: t('search.deleteSourceConfirmMsg'),
-    confirmText: t('common.delete'),
-    danger: true
-  })
-  if (!ok) return
-  await DeleteSource(id)
-  await loadSources(1)
-}
-
-async function syncSourcesHandler() {
-  if (addingSource.value) return
-  addingSource.value = true
-  sourceError.value = ''
-  try {
-    await SyncSources()
-    await loadSources(1)
-  } catch (e: any) {
-    sourceError.value = e?.message || String(e)
-  } finally {
-    addingSource.value = false
-  }
-}
-
-const cachePresets = computed(() => [
-  { value: 0, label: t('settings.unlimited') },
-  { value: 512, label: '512 MB' },
-  { value: 1024, label: '1 GB' },
-  { value: 2048, label: '2 GB' },
-  { value: 4096, label: '4 GB' },
-])
-
-function formatCacheSize(bytes: number): string {
-  if (!bytes || bytes <= 0) return '0 MB'
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`
-}
-
-async function refreshCacheStats() {
-  try {
-    const st = await GetCacheStats()
-    cacheSizeBytes.value = st.sizeBytes || 0
-    cacheLimitMB.value = st.limitMB || 0
-  } catch { /* ignore */ }
-}
-
-async function selectCachePreset(limitMB: number) {
-  await SetCacheLimitMB(limitMB)
-  await refreshCacheStats()
-}
-
-async function handleClearCache() {
-  if (isClearingCache.value) return
-  isClearingCache.value = true
-  try {
-    await ClearTorrentCache()
-    await refreshCacheStats()
-    cacheMessage.value = t('settings.cacheCleared')
-    setTimeout(() => { cacheMessage.value = '' }, 2500)
-  } finally {
-    isClearingCache.value = false
-  }
-}
-
-const dlPresets = computed(() => [
-  { value: 0, label: t('settings.unlimited') },
-  { value: 1024, label: '1 MB/s' },
-  { value: 2048, label: '2 MB/s' },
-  { value: 5120, label: '5 MB/s' },
-  { value: 10240, label: '10 MB/s' },
-])
-
-const ulPresets = computed(() => [
-  { value: 0, label: t('settings.unlimited') },
-  { value: 256, label: '256 KB/s' },
-  { value: 512, label: '512 KB/s' },
-  { value: 1024, label: '1 MB/s' },
-  { value: 2048, label: '2 MB/s' },
-])
 
 onMounted(async () => {
   settings.loadDownloadDir()
@@ -299,7 +43,9 @@ onMounted(async () => {
   await settings.loadDiscordRPC()
   await settings.loadAutoStart()
   await settings.loadLANInfo()
-  syncCustomInputs()
+  try {
+    betaUpdatesEnabled.value = await GetBetaUpdatesEnabled()
+  } catch { /* ignore */ }
 })
 
 async function handleToggleAutoStart(enabled: boolean) {
@@ -318,10 +64,7 @@ async function handleToggleLAN(enabled: boolean) {
 
 async function handleChooseDownloadDir() {
   try {
-    const updated = await settings.chooseDownloadDir()
-    if (updated) {
-      dialog.toast(t('settings.downloadDirUpdated'), 'success')
-    }
+    await promptAndChangeDownloadDir(settings, dialog, t)
   } catch (e: any) {
     dialog.toast(e?.message || String(e), 'error')
   }
@@ -337,7 +80,7 @@ async function handleResetDownloadDir() {
 }
 
 async function handleAddFolder() {
-  const added = await settings.addFolderDialog()
+  const added = await settings.addFolderDialog(t('settings.chooseLibraryFolderTitle'))
   if (added) {
     await handleRescan()
   }
@@ -366,60 +109,6 @@ async function handleRescan() {
   }
 }
 
-function syncCustomInputs() {
-  const currentDl = settings.downloadLimitKBps
-  const isPresetDl = dlPresets.value.some(p => p.value === currentDl)
-  isCustomDl.value = !isPresetDl && currentDl > 0
-  if (isCustomDl.value) {
-    customDlInput.value = String(currentDl)
-  }
-
-  const currentUl = settings.uploadLimitKBps
-  const isPresetUl = ulPresets.value.some(p => p.value === currentUl)
-  isCustomUl.value = !isPresetUl && currentUl > 0
-  if (isCustomUl.value) {
-    customUlInput.value = String(currentUl)
-  }
-}
-
-async function selectDlPreset(val: number) {
-  isCustomDl.value = false
-  await settings.setSpeedLimits(val, settings.uploadLimitKBps)
-}
-
-function enableCustomDl() {
-  isCustomDl.value = true
-  if (!customDlInput.value && settings.downloadLimitKBps > 0) {
-    customDlInput.value = String(settings.downloadLimitKBps)
-  }
-}
-
-async function applyCustomDl() {
-  const val = parseInt(customDlInput.value, 10)
-  if (!isNaN(val) && val >= 0) {
-    await settings.setSpeedLimits(val, settings.uploadLimitKBps)
-  }
-}
-
-async function selectUlPreset(val: number) {
-  isCustomUl.value = false
-  await settings.setSpeedLimits(settings.downloadLimitKBps, val)
-}
-
-function enableCustomUl() {
-  isCustomUl.value = true
-  if (!customUlInput.value && settings.uploadLimitKBps > 0) {
-    customUlInput.value = String(settings.uploadLimitKBps)
-  }
-}
-
-async function applyCustomUl() {
-  const val = parseInt(customUlInput.value, 10)
-  if (!isNaN(val) && val >= 0) {
-    await settings.setSpeedLimits(settings.downloadLimitKBps, val)
-  }
-}
-
 const languages = computed<{ id: Language; code: string; name: string; nativeName: string }[]>(() => [
   { id: 'ru', code: 'RU', name: t('settings.ru'), nativeName: t('settings.ruNative') },
   { id: 'en', code: 'EN', name: t('settings.en'), nativeName: t('settings.enNative') },
@@ -428,34 +117,6 @@ const languages = computed<{ id: Language; code: string; name: string; nativeNam
 function openGithub() {
   OpenExternalURL('https://github.com/Miffle/Posluchac')
 }
-
-onMounted(async () => {
-  refreshCacheStats()
-  loadSources()
-  loadJackettSources()
-  try {
-    betaUpdatesEnabled.value = await GetBetaUpdatesEnabled()
-  } catch { /* ignore */ }
-  try {
-    devMode.value = await IsDevMode()
-    if (devMode.value) {
-      await refreshDevLogs()
-    }
-  } catch { /* ignore */ }
-  stopDevListener = EventsOn('devmode:changed', async (enabled: boolean) => {
-    devMode.value = !!enabled
-    if (devMode.value) {
-      await refreshDevLogs()
-    }
-  })
-})
-
-onUnmounted(() => {
-  if (stopDevListener) {
-    stopDevListener()
-    stopDevListener = null
-  }
-})
 
 async function handleToggleBetaUpdates(enabled: boolean) {
   betaUpdatesEnabled.value = enabled
@@ -594,263 +255,11 @@ async function handleToggleBetaUpdates(enabled: boolean) {
         </div>
       </section>
 
-      <!-- 3.5 JSON Search Sources Section -->
-      <section class="settings-card">
-        <div class="card-header">
-          <div class="card-icon"><Database :size="18" :stroke-width="1.8" /></div>
-          <div>
-            <h2 class="card-title">{{ t('search.sourcesModalTitle') }}</h2>
-            <p class="card-desc">{{ t('search.sourcesModalDesc') }}</p>
-          </div>
-        </div>
+      <!-- 3.5 & 3.6 Search Sources & Jackett Torznab -->
+      <SettingsSourcesCard />
 
-        <div class="sources-add-row">
-          <input
-            v-model="newSourceUrl"
-            type="text"
-            :placeholder="t('search.sourceUrlPlaceholder')"
-            class="custom-input source-url-input"
-            @keyup.enter="addSourceHandler"
-          />
-          <button class="action-btn" @click="addSourceHandler" :disabled="addingSource">
-            <Plus v-if="!addingSource" :size="15" :stroke-width="2" />
-            <span>{{ addingSource ? t('search.addingSource') : t('search.addSourceBtn') }}</span>
-          </button>
-          <button
-            class="secondary-btn"
-            @click="syncSourcesHandler"
-            :disabled="addingSource || sourcesList.length === 0"
-          >
-            <RefreshCw :size="14" :stroke-width="1.8" :class="{ spinning: addingSource }" />
-            <span>{{ t('search.syncAllBtn') }}</span>
-          </button>
-        </div>
-
-        <p v-if="sourceError" class="source-error-msg">{{ sourceError }}</p>
-
-        <div v-if="sourcesList.length === 0" class="sources-empty-box">
-          <p>{{ t('search.noSources') }}</p>
-          <p class="sub">{{ t('search.noSourcesSub') }}</p>
-        </div>
-
-        <div v-else class="folders-list" style="margin-top: 12px; margin-bottom: 0;">
-          <div
-            v-for="src in sourcesList"
-            :key="src.id"
-            class="folder-item"
-          >
-            <div class="source-item-info">
-              <div class="source-item-head">
-                <span class="source-item-name">{{ src.name }}</span>
-                <span class="source-item-count">({{ src.itemCount }} {{ t('search.releases') }})</span>
-              </div>
-              <span class="source-item-url" :title="src.url">{{ src.url }}</span>
-            </div>
-            <button
-              class="folder-delete-btn"
-              :title="t('common.delete')"
-              @click="removeSourceHandler(src.id)"
-            >
-              <Trash2 :size="15" :stroke-width="1.8" />
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- 3.6 Jackett (Torznab) Section -->
-      <section class="settings-card">
-        <div class="card-header">
-          <div class="card-icon"><Server :size="18" :stroke-width="1.8" /></div>
-          <div>
-            <h2 class="card-title">{{ t('search.jackettTitle') }}</h2>
-            <p class="card-desc">{{ t('search.jackettDesc') }}</p>
-          </div>
-        </div>
-
-        <div class="sources-add-row">
-          <input
-            v-model="newJackettUrl"
-            type="text"
-            :placeholder="t('search.jackettUrlPlaceholder')"
-            class="custom-input source-url-input"
-            @keyup.enter="addJackettHandler"
-          />
-          <button class="action-btn" @click="addJackettHandler" :disabled="addingJackett">
-            <Plus v-if="!addingJackett" :size="15" :stroke-width="2" />
-            <span>{{ addingJackett ? t('search.addingJackett') : t('search.addSourceBtn') }}</span>
-          </button>
-        </div>
-
-        <div class="jackett-extra-row">
-          <input
-            v-model="newJackettApiKey"
-            type="password"
-            :placeholder="t('search.jackettApiKeyPlaceholder')"
-            class="custom-input jackett-extra-input"
-            @keyup.enter="addJackettHandler"
-          />
-          <input
-            v-model="newJackettName"
-            type="text"
-            :placeholder="t('search.jackettNamePlaceholder')"
-            class="custom-input jackett-extra-input"
-            @keyup.enter="addJackettHandler"
-          />
-        </div>
-
-        <p class="lan-hint" style="margin-top: 8px;">{{ t('search.jackettHint') }}</p>
-        <p v-if="jackettError" class="source-error-msg">{{ jackettError }}</p>
-
-        <div v-if="jackettList.length === 0" class="sources-empty-box">
-          <p>{{ t('search.noJackettSources') }}</p>
-          <p class="sub">{{ t('search.noJackettSourcesSub') }}</p>
-        </div>
-
-        <div v-else class="folders-list" style="margin-top: 12px; margin-bottom: 0;">
-          <div
-            v-for="jk in jackettList"
-            :key="jk.id"
-            class="folder-item"
-          >
-            <div class="source-item-info">
-              <div class="source-item-head">
-                <span class="source-item-name">{{ jk.name }}</span>
-              </div>
-              <span class="source-item-url" :title="jk.url">{{ jk.url }}</span>
-            </div>
-            <button
-              class="folder-delete-btn"
-              :title="t('common.delete')"
-              @click="removeJackettHandler(jk.id)"
-            >
-              <Trash2 :size="15" :stroke-width="1.8" />
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4. BitTorrent Bandwidth Limits -->
-      <section class="settings-card">
-        <div class="card-header">
-          <div class="card-icon"><Gauge :size="18" :stroke-width="1.8" /></div>
-          <div>
-            <h2 class="card-title">{{ t('settings.bandwidthTitle') }}</h2>
-            <p class="card-desc">{{ t('settings.bandwidthDesc') }}</p>
-          </div>
-        </div>
-
-        <div class="limits-group">
-          <!-- Download limit -->
-          <div class="limit-row">
-            <span class="limit-label">
-              <ArrowDown :size="14" :stroke-width="2" />
-              <span>{{ t('settings.downloadLimit') }}</span>
-            </span>
-            <div class="preset-pills">
-              <button
-                v-for="p in dlPresets"
-                :key="p.value"
-                class="pill-btn"
-                :class="{ active: !isCustomDl && settings.downloadLimitKBps === p.value }"
-                @click="selectDlPreset(p.value)"
-              >
-                {{ p.label }}
-              </button>
-              <button
-                class="pill-btn"
-                :class="{ active: isCustomDl }"
-                @click="enableCustomDl"
-              >
-                {{ t('settings.customLimit') }}
-              </button>
-            </div>
-            <div class="custom-input-row" v-if="isCustomDl">
-              <input
-                type="number"
-                min="0"
-                v-model="customDlInput"
-                :placeholder="t('settings.customPlaceholder')"
-                class="custom-input"
-                @keyup.enter="applyCustomDl"
-              />
-              <span class="unit-label">KB/s</span>
-              <button class="action-btn-sm" @click="applyCustomDl">{{ t('common.save') }}</button>
-            </div>
-          </div>
-
-          <!-- Upload limit -->
-          <div class="limit-row">
-            <span class="limit-label">
-              <ArrowUp :size="14" :stroke-width="2" />
-              <span>{{ t('settings.uploadLimit') }}</span>
-            </span>
-            <div class="preset-pills">
-              <button
-                v-for="p in ulPresets"
-                :key="p.value"
-                class="pill-btn"
-                :class="{ active: !isCustomUl && settings.uploadLimitKBps === p.value }"
-                @click="selectUlPreset(p.value)"
-              >
-                {{ p.label }}
-              </button>
-              <button
-                class="pill-btn"
-                :class="{ active: isCustomUl }"
-                @click="enableCustomUl"
-              >
-                {{ t('settings.customLimit') }}
-              </button>
-            </div>
-            <div class="custom-input-row" v-if="isCustomUl">
-              <input
-                type="number"
-                min="0"
-                v-model="customUlInput"
-                :placeholder="t('settings.customPlaceholder')"
-                class="custom-input"
-                @keyup.enter="applyCustomUl"
-              />
-              <span class="unit-label">KB/s</span>
-              <button class="action-btn-sm" @click="applyCustomUl">{{ t('common.save') }}</button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4.5 Torrent Cache Limit Section -->
-      <section class="settings-card">
-        <div class="card-header">
-          <div class="card-icon"><Trash2 :size="18" :stroke-width="1.8" /></div>
-          <div>
-            <h2 class="card-title">{{ t('settings.cacheTitle') }}</h2>
-            <p class="card-desc">{{ t('settings.cacheDesc') }}</p>
-          </div>
-        </div>
-
-        <div class="limits-group">
-          <div class="limit-row">
-            <span class="limit-label">
-              <span>{{ t('settings.cacheCurrent') }}: <strong>{{ formatCacheSize(cacheSizeBytes) }}</strong></span>
-            </span>
-            <div class="preset-pills">
-              <button
-                v-for="p in cachePresets"
-                :key="p.value"
-                class="pill-btn"
-                :class="{ active: cacheLimitMB === p.value }"
-                @click="selectCachePreset(p.value)"
-              >
-                {{ p.label }}
-              </button>
-              <button class="action-btn-sm" :disabled="isClearingCache" @click="handleClearCache">
-                {{ t('settings.cacheClear') }}
-              </button>
-            </div>
-            <p v-if="cacheMessage" class="card-desc" style="margin-top: 6px; color: var(--accent, #e08a44);">{{ cacheMessage }}</p>
-          </div>
-        </div>
-      </section>
+      <!-- 4 & 4.5 Bandwidth & Cache Limits -->
+      <SettingsBandwidthCard />
 
       <!-- 5. Discord Rich Presence Section -->
       <section class="settings-card">
@@ -949,63 +358,7 @@ async function handleToggleBetaUpdates(enabled: boolean) {
       </section>
 
       <!-- 6.5 Developer Mode & Logs Section (only visible when launched with --dev) -->
-      <section v-if="devMode" class="settings-card dev-mode-card">
-        <div class="card-header">
-          <div class="card-icon"><Terminal :size="18" :stroke-width="1.8" /></div>
-          <div>
-            <h2 class="card-title">{{ t('settings.devModeTitle') }}</h2>
-            <p class="card-desc">{{ t('settings.devModeDesc') }}</p>
-          </div>
-        </div>
-
-        <div class="dev-actions-bar">
-          <button class="action-btn" @click="copyDiagnosticReportHandler">
-            <Copy :size="14" :stroke-width="2" />
-            <span>{{ t('settings.devCopyReport') }}</span>
-          </button>
-          <button class="secondary-btn" @click="refreshDevLogs">
-            <RefreshCw :size="14" :stroke-width="1.8" />
-            <span>{{ t('settings.devRefreshLogs') }}</span>
-          </button>
-          <button class="secondary-btn" @click="openLogsFolderHandler">
-            <FolderOpen :size="14" :stroke-width="1.8" />
-            <span>{{ t('settings.devOpenFolder') }}</span>
-          </button>
-          <button class="secondary-btn" @click="clearDevLogsHandler">
-            <Trash2 :size="14" :stroke-width="1.8" />
-            <span>{{ t('settings.devClearLogs') }}</span>
-          </button>
-        </div>
-
-        <div class="dev-filter-pills">
-          <button
-            v-for="lvl in (['ALL', 'DEBUG', 'INFO', 'WARN', 'ERROR'] as const)"
-            :key="lvl"
-            class="pill-btn"
-            :class="{ active: devLevelFilter === lvl }"
-            @click="devLevelFilter = lvl"
-          >
-            {{ lvl === 'ALL' ? t('settings.devFilterAll') : lvl }}
-          </button>
-        </div>
-
-        <div class="dev-log-console">
-          <div v-if="filteredDevLogs.length === 0" class="dev-log-empty">{{ t('settings.devNoLogs') }}</div>
-          <div
-            v-for="(entry, idx) in filteredDevLogs"
-            :key="idx"
-            class="dev-log-line"
-            :class="'lvl-' + entry.level.toLowerCase()"
-          >
-            <span class="log-ts">{{ entry.timestamp }}</span>
-            <span class="log-lvl">[{{ entry.level }}]</span>
-            <span class="log-scope">[{{ entry.scope }}]</span>
-            <span class="log-msg">{{ entry.message }}</span>
-          </div>
-        </div>
-
-        <p class="lan-hint" style="margin-top: 8px;">{{ t('settings.devHint') }}</p>
-      </section>
+      <SettingsDevLogsCard />
 
       <!-- 7. About Section -->
       <section class="settings-card">
@@ -1725,148 +1078,5 @@ input:checked + .slider:before {
   color: var(--text2);
   line-height: 1.45;
 }
-
-.sources-add-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.source-url-input {
-  flex: 1;
-  min-width: 240px;
-  text-align: left;
-  font-family: var(--font-mono);
-}
-
-.source-error-msg {
-  margin-top: 8px;
-  font-size: 12.5px;
-  color: #e05a5a;
-}
-
-.sources-empty-box {
-  margin-top: 12px;
-  padding: 16px;
-  border-radius: 8px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  text-align: center;
-  color: var(--text2);
-  font-size: 13px;
-}
-
-.sources-empty-box .sub {
-  margin-top: 4px;
-  font-size: 11.5px;
-  color: var(--text3);
-}
-
-.source-item-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-
-.source-item-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.source-item-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text);
-}
-
-.source-item-count {
-  font-size: 12px;
-  color: var(--accent);
-}
-
-.source-item-url {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--text3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.jackett-extra-row {
-  display: flex;
-  gap: 10px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-
-.jackett-extra-input {
-  flex: 1;
-  min-width: 180px;
-  text-align: left;
-  font-family: var(--font-mono);
-}
-
-.dev-mode-card {
-  border-color: var(--accent-border);
-}
-
-.dev-actions-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-
-.dev-filter-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.dev-log-console {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
-  max-height: 280px;
-  overflow-y: auto;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  line-height: 1.5;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.dev-log-empty {
-  color: var(--text3);
-  text-align: center;
-  padding: 18px 0;
-}
-
-.dev-log-line {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-  word-break: break-word;
-}
-
-.log-ts { color: var(--text3); flex-shrink: 0; }
-.log-lvl { font-weight: 700; flex-shrink: 0; }
-.log-scope { color: var(--accent); flex-shrink: 0; }
-.log-msg { color: var(--text2); white-space: pre-wrap; }
-
-.dev-log-line.lvl-error .log-lvl,
-.dev-log-line.lvl-error .log-msg { color: #e06c75; }
-.dev-log-line.lvl-warn .log-lvl,
-.dev-log-line.lvl-warn .log-msg { color: #e5c07b; }
-.dev-log-line.lvl-debug .log-lvl,
-.dev-log-line.lvl-debug .log-msg { color: var(--text3); }
 
 </style>

@@ -56,47 +56,73 @@ export const useDownloadsStore = defineStore('downloads', () => {
   const files = ref<Record<string, TorrentFile[]>>({}) // infoHash → files
   const expanded = ref<Record<string, boolean>>({}) // infoHash → expanded in UI
   const fileFetchGen = new Map<string, number>()
-  let pollInterval: ReturnType<typeof setInterval> | null = null
+  let pollTimer: ReturnType<typeof setTimeout> | null = null
+  let pollingActive = false
   let isPolling = false
+
+  function getPollIntervalMs(): number {
+    const hasActive = downloads.value.some(d => d.state === 'downloading' || d.state === 'metadata')
+    if (hasActive) return 1000
+    const hasExpanded = Object.values(expanded.value).some(Boolean)
+    if (hasExpanded) return 1000
+    return 4000
+  }
+
+  function scheduleNextPoll() {
+    if (!pollingActive) return
+    if (pollTimer) {
+      clearTimeout(pollTimer)
+      pollTimer = null
+    }
+    pollTimer = setTimeout(() => {
+      pollTimer = null
+      void pollOnce()
+    }, getPollIntervalMs())
+  }
 
   async function refreshProgress() {
     try {
       const progress = await GetProgress()
       downloads.value = (progress || []) as DownloadProgress[]
+      if (pollingActive && !isPolling) {
+        scheduleNextPoll()
+      }
     } catch { /* ignore */ }
+  }
+
+  async function pollOnce() {
+    if (!pollingActive || isPolling) return
+    isPolling = true
+    try {
+      const progress = await GetProgress()
+      downloads.value = (progress || []) as DownloadProgress[]
+      const activeHashes = new Set(downloads.value.map(d => d.infoHash))
+
+      // Refresh files only for currently expanded, active torrents
+      for (const hash of Object.keys(expanded.value)) {
+        if (!expanded.value[hash] || !activeHashes.has(hash)) continue
+        try {
+          await fetchFiles(hash)
+        } catch { /* keep polling remaining expanded torrents */ }
+      }
+    } catch { /* ignore */ }
+    finally {
+      isPolling = false
+      scheduleNextPoll()
+    }
   }
 
   function startPolling() {
     stopPolling()
-    // Initial fetch immediately
-    refreshProgress()
-
-    pollInterval = setInterval(async () => {
-      if (isPolling) return
-      isPolling = true
-      try {
-        const progress = await GetProgress()
-        downloads.value = (progress || []) as DownloadProgress[]
-        const activeHashes = new Set(downloads.value.map(d => d.infoHash))
-
-        // Refresh files only for currently expanded, active torrents
-        for (const hash of Object.keys(expanded.value)) {
-          if (!expanded.value[hash] || !activeHashes.has(hash)) continue
-          try {
-            await fetchFiles(hash)
-          } catch { /* keep polling remaining expanded torrents */ }
-        }
-      } catch { /* ignore */ }
-      finally {
-        isPolling = false
-      }
-    }, 1000)
+    pollingActive = true
+    void pollOnce()
   }
 
   function stopPolling() {
-    if (pollInterval) {
-      clearInterval(pollInterval)
-      pollInterval = null
+    pollingActive = false
+    if (pollTimer) {
+      clearTimeout(pollTimer)
+      pollTimer = null
     }
   }
 
@@ -105,6 +131,9 @@ export const useDownloadsStore = defineStore('downloads', () => {
       expanded.value[infoHash] = true
     } else {
       delete expanded.value[infoHash]
+    }
+    if (pollingActive && !isPolling) {
+      scheduleNextPoll()
     }
   }
 

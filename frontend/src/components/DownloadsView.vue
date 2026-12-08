@@ -21,7 +21,8 @@ import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
 import { useSettingsStore } from '../store/settings'
 import { useI18n } from '../i18n'
-import { OpenDownloadFolder, OpenFileInFolder } from '../../wailsjs/go/main/App'
+import { OpenDownloadFolder, OpenTorrentFolder, OpenFileInFolder } from '../../wailsjs/go/main/App'
+import { promptAndChangeDownloadDir } from '../utils/downloadDir'
 
 const props = defineProps<{
   active?: boolean
@@ -59,10 +60,7 @@ onMounted(async () => {
 
 async function chooseDownloadFolder() {
   try {
-    const updated = await settings.chooseDownloadDir()
-    if (updated) {
-      dialog.toast(t('settings.downloadDirUpdated'), 'success')
-    }
+    await promptAndChangeDownloadDir(settings, dialog, t)
   } catch (e: any) {
     dialog.toast(e?.message || String(e), 'error')
   }
@@ -71,6 +69,14 @@ async function chooseDownloadFolder() {
 async function openFolder() {
   try {
     await OpenDownloadFolder()
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
+async function openTorrentFolder(infoHash: string) {
+  try {
+    await OpenTorrentFolder(infoHash)
   } catch (e: any) {
     dialog.toast(e?.message || String(e), 'error')
   }
@@ -254,7 +260,7 @@ async function onDeleteTorrent(d: any) {
               <ChevronUp v-if="downloads.expanded[d.infoHash]" :size="12" :stroke-width="2" />
               <ChevronDown v-else :size="12" :stroke-width="2" />
             </button>
-            <button class="ctrl" @click="openFolder" :title="t('downloads.showInFolder')">
+            <button class="ctrl" @click="openTorrentFolder(d.infoHash)" :title="t('downloads.showInFolder')">
               <Folder :size="14" :stroke-width="1.8" />
             </button>
             <button class="ctrl danger" @click="onDeleteTorrent(d)" :title="t('downloads.deleteBtn')">
@@ -291,7 +297,7 @@ async function onDeleteTorrent(d: any) {
             <Users :size="12" :stroke-width="1.8" /> {{ d.leechers ?? 0 }} {{ t('downloads.leechersCount') }}
           </span>
 
-          <span v-if="d.downloadSpeed > 0" class="speed-dl">
+          <span v-if="d.downloadSpeed > 0 || (d.state === 'downloading' && (d.downloadLimitKBps ?? 0) > 0)" class="speed-dl">
             <ArrowDown :size="12" :stroke-width="2" /> {{ formatBytes(d.downloadSpeed) }}/s
             <span v-if="(d.downloadLimitKBps ?? 0) > 0" class="speed-limit-badge">
               [{{ t('downloads.maxLimit') }} {{ formatLimit(d.downloadLimitKBps ?? 0) }}]

@@ -45,6 +45,7 @@ type Engine struct {
 	exportingFiles    map[string]bool
 	lastDiagLogAt     time.Time
 	lastFullDiagLogAt time.Time
+	onFileExported    func(string)
 	dhtNodesMu        *sync.Mutex
 	dhtNodes          map[string]struct{}
 	dhtStopCh         chan struct{}
@@ -193,6 +194,25 @@ func (e *Engine) Close() {
 	saveDHTNodes(filepath.Join(e.cacheDir, "dht-nodes.json"), e.client, e.dhtNodesMu, e.dhtNodes)
 	if e.client != nil {
 		e.client.Close()
+	}
+}
+
+// SetOnFileExported registers a callback invoked whenever an audio file finishes exporting to disk.
+func (e *Engine) SetOnFileExported(cb func(path string)) {
+	e.mu.Lock()
+	e.onFileExported = cb
+	e.mu.Unlock()
+}
+
+func (e *Engine) notifyFileExported(path string) {
+	if !isAudioFile(path) {
+		return
+	}
+	e.mu.RLock()
+	cb := e.onFileExported
+	e.mu.RUnlock()
+	if cb != nil {
+		cb(path)
 	}
 }
 

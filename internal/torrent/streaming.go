@@ -340,6 +340,7 @@ func (e *Engine) ExportStreamedFile(infoHash, fileName, destDir string, timeout 
 	if err := e.exportFile(src, dst); err != nil {
 		return "", fmt.Errorf("failed to export file to destination: %w", err)
 	}
+	e.notifyFileExported(dst)
 
 	// Also export any completed album art residing in the same folder.
 	targetDir := filepath.Dir(targetFile.Path())

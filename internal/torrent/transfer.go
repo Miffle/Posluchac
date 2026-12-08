@@ -705,7 +705,9 @@ func (e *Engine) exportAsync(src, dst string) {
 			delete(e.exportingFiles, dst)
 			e.exportingMu.Unlock()
 		}()
-		_ = e.exportFile(src, dst)
+		if e.exportFile(src, dst) == nil {
+			e.notifyFileExported(dst)
+		}
 	}()
 }
 
@@ -736,6 +738,40 @@ func (e *Engine) GetFileDiskPath(infoHash, relPath string) string {
 		return cached
 	}
 	return exported
+}
+
+// GetTorrentDiskPath returns an existing exported file path (preferred for Explorer /select)
+// or the release directory path inside exportDir for the given torrent.
+func (e *Engine) GetTorrentDiskPath(infoHash string) (filePath, dirPath string) {
+	exportDir := e.GetDownloadDir()
+	e.mu.RLock()
+	mt := e.torrents[infoHash]
+	var files []*torrent.File
+	name := ""
+	if mt != nil && mt.T != nil {
+		name = mt.T.Name()
+		if mt.T.Info() != nil {
+			files = mt.T.Files()
+		}
+	}
+	e.mu.RUnlock()
+
+	for _, f := range files {
+		if !isAudioFile(f.Path()) {
+			continue
+		}
+		candidate := filepath.Join(exportDir, f.Path())
+		if fi, err := os.Stat(candidate); err == nil && !fi.IsDir() && fi.Size() > 0 {
+			return candidate, filepath.Dir(candidate)
+		}
+	}
+	if name != "" {
+		relDir := filepath.Join(exportDir, name)
+		if fi, err := os.Stat(relDir); err == nil && fi.IsDir() {
+			return "", relDir
+		}
+	}
+	return "", ""
 }
 
 // ListFiles returns all audio files within a managed torrent.

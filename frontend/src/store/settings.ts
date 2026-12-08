@@ -4,7 +4,7 @@ import {
   GetDownloadDir,
   GetDefaultDownloadDir,
   ChooseDownloadDirDialog,
-  SetDownloadDir,
+  SetDownloadDirWithMigration,
   ResetDownloadDir,
   OpenDownloadFolder,
   GetTorrentSpeedLimits,
@@ -164,13 +164,21 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  async function chooseDownloadDir(): Promise<string> {
-    const picked = await ChooseDownloadDirDialog()
-    if (!picked) return ''
-    const updated = await SetDownloadDir(picked)
+  async function pickDownloadDir(title: string = ''): Promise<string> {
+    return await ChooseDownloadDirDialog(title)
+  }
+
+  async function applyDownloadDir(dir: string, moveExisting: boolean): Promise<string> {
+    const updated = await SetDownloadDirWithMigration(dir, moveExisting)
     downloadDir.value = updated
     await loadLibraryFolders()
     return updated
+  }
+
+  async function chooseDownloadDir(title: string = ''): Promise<string> {
+    const picked = await pickDownloadDir(title)
+    if (!picked) return ''
+    return await applyDownloadDir(picked, false)
   }
 
   async function resetDownloadDir(): Promise<string> {
@@ -219,9 +227,9 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  async function addFolderDialog(): Promise<boolean> {
+  async function addFolderDialog(title: string = ''): Promise<boolean> {
     try {
-      const path = await ChooseLibraryFolderDialog()
+      const path = await ChooseLibraryFolderDialog(title)
       if (!path) return false
       await AddLibraryFolder(path)
       await loadLibraryFolders()
@@ -262,6 +270,8 @@ export const useSettingsStore = defineStore('settings', () => {
     autoStartEnabled,
     setLanguage,
     loadDownloadDir,
+    pickDownloadDir,
+    applyDownloadDir,
     chooseDownloadDir,
     resetDownloadDir,
     openFolder,
