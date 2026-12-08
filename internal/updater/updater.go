@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	CurrentVersion = "1.7.2"
+	CurrentVersion = "1.7.3"
 	RepoOwner      = "Miffle"
 	RepoName       = "Posluchac"
 )
