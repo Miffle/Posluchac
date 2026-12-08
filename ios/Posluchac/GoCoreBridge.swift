@@ -88,11 +88,14 @@ final class GoCoreBridge: ObservableObject {
     func addFromResultPending(magnetUri: String, title: String) -> PendingTorrent {
         #if canImport(PosluchacCore)
         let raw = MobileAddFromResultPending(magnetUri, title)
-        guard let data = raw.data(using: .utf8),
-              let parsed = try? JSONDecoder().decode(PendingTorrent.self, from: data) else {
+        guard let data = raw.data(using: .utf8) else {
             return PendingTorrent(infoHash: nil, name: nil, files: nil, error: "Invalid response")
         }
-        return parsed
+        do {
+            return try JSONDecoder().decode(PendingTorrent.self, from: data)
+        } catch {
+            return PendingTorrent(infoHash: nil, name: nil, files: nil, error: "Invalid response: \(error.localizedDescription)")
+        }
         #else
         return PendingTorrent(infoHash: nil, name: nil, files: nil, error: "PosluchacCore not bundled")
         #endif

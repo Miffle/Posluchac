@@ -92,6 +92,33 @@ struct TorrentFile: Codable, Identifiable {
     var id: String { path }
     let path: String
     let length: Int64
+
+    private enum CodingKeys: String, CodingKey {
+        case path
+        case length
+        case size
+    }
+
+    init(path: String, length: Int64) {
+        self.path = path
+        self.length = length
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.path = (try container.decodeIfPresent(String.self, forKey: .path)) ?? ""
+        if let s = try container.decodeIfPresent(Int64.self, forKey: .size) {
+            self.length = s
+        } else {
+            self.length = (try container.decodeIfPresent(Int64.self, forKey: .length)) ?? 0
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(path, forKey: .path)
+        try container.encode(length, forKey: .size)
+    }
 }
 
 struct PendingTorrent: Codable {

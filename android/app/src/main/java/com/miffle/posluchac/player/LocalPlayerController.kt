@@ -35,6 +35,9 @@ data class LocalPlayerState(
 class LocalPlayerController(private val context: Context) {
     private var controller: MediaController? = null
     private var queue: List<LocalTrack> = emptyList()
+    private var cachedQueueKey: Any? = null
+    private var cachedUpNext: List<LocalTrack> = emptyList()
+    private var cachedDisplayItems: List<QueueEntry> = emptyList()
 
     private val _state = MutableStateFlow(LocalPlayerState())
     val state: StateFlow<LocalPlayerState> = _state.asStateFlow()
@@ -71,7 +74,7 @@ class LocalPlayerController(private val context: Context) {
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
             .apply {
-                if (track.coverPath.isNotBlank() && File(track.coverPath).exists()) {
+                if (track.coverPath.isNotBlank()) {
                     setArtworkUri(Uri.fromFile(File(track.coverPath)))
                 }
             }
@@ -208,61 +211,87 @@ class LocalPlayerController(private val context: Context) {
             ctrl.clearMediaItems()
         }
         queue = emptyList()
+        cachedQueueKey = null
+        cachedUpNext = emptyList()
+        cachedDisplayItems = emptyList()
         _state.value = LocalPlayerState()
     }
 
     fun syncState() {
         val ctrl = controller ?: return
-        val idx = ctrl.currentMediaItemIndex
-        val track = if (ctrl.mediaItemCount > 0) queue.getOrNull(idx) else null
-
-        val upNext = mutableListOf<LocalTrack>()
-        val displayItems = mutableListOf<QueueEntry>()
-        val timeline = ctrl.currentTimeline
-        if (!timeline.isEmpty && idx in queue.indices) {
-            val effectiveRepeat = if (ctrl.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else ctrl.repeatMode
-
-            // Collect played tracks backwards from current index
-            val playedReversed = mutableListOf<LocalTrack>()
-            val visitedBack = hashSetOf(idx)
-            var backCursor = idx
-            while (playedReversed.size < queue.size) {
-                val prevIdx = timeline.getPreviousWindowIndex(backCursor, Player.REPEAT_MODE_OFF, ctrl.shuffleModeEnabled)
-                if (prevIdx == C.INDEX_UNSET || prevIdx !in queue.indices || !visitedBack.add(prevIdx)) {
-                    break
-                }
-                playedReversed.add(queue[prevIdx])
-                backCursor = prevIdx
+        val itemCount = ctrl.mediaItemCount
+        val playing = ctrl.isPlaying
+        if (queue.isEmpty() && itemCount == 0 && !playing) {
+            if (_state.value != LocalPlayerState()) {
+                cachedQueueKey = null
+                cachedUpNext = emptyList()
+                cachedDisplayItems = emptyList()
+                _state.value = LocalPlayerState()
             }
-            playedReversed.reversed().forEach { displayItems.add(QueueEntry(it, "played")) }
-
-            // Current track
-            displayItems.add(QueueEntry(queue[idx], "current"))
-
-            // Collect upcoming tracks forwards from current index
-            var fwdCursor = idx
-            val visitedFwd = hashSetOf(idx)
-            while (upNext.size < queue.size) {
-                val nextIdx = timeline.getNextWindowIndex(fwdCursor, effectiveRepeat, ctrl.shuffleModeEnabled)
-                if (nextIdx == C.INDEX_UNSET || nextIdx !in queue.indices || !visitedFwd.add(nextIdx)) {
-                    break
-                }
-                upNext.add(queue[nextIdx])
-                displayItems.add(QueueEntry(queue[nextIdx], "upcoming"))
-                fwdCursor = nextIdx
-            }
+            return
         }
 
-        _state.value = LocalPlayerState(
+        val idx = ctrl.currentMediaItemIndex
+        val track = if (itemCount > 0) queue.getOrNull(idx) else null
+        val shuffle = ctrl.shuffleModeEnabled
+        val repeat = ctrl.repeatMode
+        val effectiveRepeat = if (repeat == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else repeat
+        val queueIds = queue.map { it.id }
+        val key = listOf(queueIds, idx, shuffle, effectiveRepeat)
+
+        if (key != cachedQueueKey) {
+            val upNext = mutableListOf<LocalTrack>()
+            val displayItems = mutableListOf<QueueEntry>()
+            val timeline = ctrl.currentTimeline
+            if (!timeline.isEmpty && idx in queue.indices) {
+                // Collect played tracks backwards from current index
+                val playedReversed = mutableListOf<LocalTrack>()
+                val visitedBack = hashSetOf(idx)
+                var backCursor = idx
+                while (playedReversed.size < queue.size) {
+                    val prevIdx = timeline.getPreviousWindowIndex(backCursor, Player.REPEAT_MODE_OFF, shuffle)
+                    if (prevIdx == C.INDEX_UNSET || prevIdx !in queue.indices || !visitedBack.add(prevIdx)) {
+                        break
+                    }
+                    playedReversed.add(queue[prevIdx])
+                    backCursor = prevIdx
+                }
+                playedReversed.reversed().forEach { displayItems.add(QueueEntry(it, "played")) }
+
+                // Current track
+                displayItems.add(QueueEntry(queue[idx], "current"))
+
+                // Collect upcoming tracks forwards from current index
+                var fwdCursor = idx
+                val visitedFwd = hashSetOf(idx)
+                while (upNext.size < queue.size) {
+                    val nextIdx = timeline.getNextWindowIndex(fwdCursor, effectiveRepeat, shuffle)
+                    if (nextIdx == C.INDEX_UNSET || nextIdx !in queue.indices || !visitedFwd.add(nextIdx)) {
+                        break
+                    }
+                    upNext.add(queue[nextIdx])
+                    displayItems.add(QueueEntry(queue[nextIdx], "upcoming"))
+                    fwdCursor = nextIdx
+                }
+            }
+            cachedQueueKey = key
+            cachedUpNext = upNext
+            cachedDisplayItems = displayItems
+        }
+
+        val nextState = LocalPlayerState(
             currentTrack = track,
-            isPlaying = ctrl.isPlaying,
+            isPlaying = playing,
             positionMs = ctrl.currentPosition.coerceAtLeast(0L),
             durationMs = ctrl.duration.coerceAtLeast(0L),
-            shuffleEnabled = ctrl.shuffleModeEnabled,
-            repeatMode = ctrl.repeatMode,
-            upNextTracks = upNext,
-            queueDisplayItems = displayItems
+            shuffleEnabled = shuffle,
+            repeatMode = repeat,
+            upNextTracks = cachedUpNext,
+            queueDisplayItems = cachedDisplayItems
         )
+        if (_state.value != nextState) {
+            _state.value = nextState
+        }
     }
 
     fun release() {

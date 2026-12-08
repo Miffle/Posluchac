@@ -701,11 +701,13 @@ private fun TrackItemCard(
                         .background(BgTertiary),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (track.coverPath.isNotBlank() && File(track.coverPath).exists()) {
+                    var coverFailed by remember(track.coverPath) { mutableStateOf(false) }
+                    if (track.coverPath.isNotBlank() && !coverFailed) {
                         AsyncImage(
                             model = File(track.coverPath),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            onError = { coverFailed = true },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {

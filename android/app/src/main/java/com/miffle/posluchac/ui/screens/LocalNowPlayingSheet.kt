@@ -211,11 +211,13 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
             contentAlignment = Alignment.Center
         ) {
             if (!showLyrics) {
-                if (track.coverPath.isNotBlank() && File(track.coverPath).exists()) {
+                var coverFailed by remember(track.coverPath) { mutableStateOf(false) }
+                if (track.coverPath.isNotBlank() && !coverFailed) {
                     AsyncImage(
                         model = File(track.coverPath),
                         contentDescription = "Cover",
                         contentScale = ContentScale.Crop,
+                        onError = { coverFailed = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
