@@ -33,11 +33,11 @@ struct AppStrings {
 
     // Updates & Alerts
     let updateAvailableTitle: (String) -> String
-    let installViaTrollStore: String
     let downloadIpa: String
     let laterBtn: String
     let updateFallbackNotes: String
     let downloadingVersion: (String) -> String
+    let appUpdateDownloadTitle: (String) -> String
     let savedToFiles: (String) -> String
     let downloadError: (String) -> String
     let latestVersionMsg: (String) -> String
@@ -155,6 +155,16 @@ struct AppStrings {
     let chooseFolderBtn: String
     let resetFolderBtn: String
     let rescanLibraryBtn: String
+    let sourcesSectionTitle: String
+    let sourcesSectionDesc: String
+    let sourceUrlPlaceholder: String
+    let syncAllBtn: String
+    let cacheSectionTitle: String
+    let cacheSectionDesc: String
+    let cacheCurrentLabel: (String) -> String
+    let cacheUnlimited: String
+    let cacheClearBtn: String
+    let cacheCleared: String
     let updatesSectionTitle: String
     let versionLabel: String
     let developerLabel: String
@@ -167,7 +177,7 @@ struct AppStrings {
         tabLibrary: "Медиатека",
         tabSearch: "Поиск",
         tabDownloads: "Загрузки",
-        tabRemote: "Пульт ПК",
+        tabRemote: "ПК",
         tabSettings: "Настройки",
 
         unknownArtist: "Неизвестный исполнитель",
@@ -184,11 +194,11 @@ struct AppStrings {
         tracksCount: { "\($0) треков" },
 
         updateAvailableTitle: { "Доступно обновление \($0)" },
-        installViaTrollStore: "Установить через TrollStore",
         downloadIpa: "Скачать .ipa",
         laterBtn: "Позже",
         updateFallbackNotes: "Доступна новая версия Posluchac для iOS.",
         downloadingVersion: { "Скачивание Posluchac v\($0)..." },
+        appUpdateDownloadTitle: { "Обновление Posluchac v\($0)" },
         savedToFiles: { "Сохранено в Файлы: Posluchac-v\($0).ipa" },
         downloadError: { "Ошибка загрузки: \($0)" },
         latestVersionMsg: { "У вас последняя версия (v\($0))" },
@@ -249,7 +259,7 @@ struct AppStrings {
         coreNotLoadedSubtitle: "Соберите PosluchacCore.xcframework для поиска и загрузки торрентов",
         searchingProgress: "Поиск...",
         searchEmptyTitle: "Поиск музыки по торрентам",
-        searchEmptySubtitle: "Добавьте JSON-источники и введите запрос",
+        searchEmptySubtitle: "Добавьте JSON-источники в Настройках и введите запрос",
         fetchingMetadata: "Получение метаданных торрента...",
         sourceAdded: "Источник добавлен",
         sourcesUpdated: "Источники обновлены",
@@ -271,7 +281,7 @@ struct AppStrings {
         resumeBtn: "Продолжить",
         pauseBtn: "Пауза",
 
-        remoteTitle: "Пульт ПК",
+        remoteTitle: "ПК",
         connectedLabel: "Подключено",
         lanConnectionTitle: "Подключение по LAN",
         findPcBtn: "Найти ПК",
@@ -301,6 +311,16 @@ struct AppStrings {
         chooseFolderBtn: "Выбрать папку",
         resetFolderBtn: "Сбросить на папку приложения",
         rescanLibraryBtn: "Пересканировать",
+        sourcesSectionTitle: "Источники поиска (JSON)",
+        sourcesSectionDesc: "Каталоги раздач в формате JSON. По умолчанию подключён индекс RuTracker; можно добавлять свои ссылки.",
+        sourceUrlPlaceholder: "URL источника (.json)",
+        syncAllBtn: "Обновить все",
+        cacheSectionTitle: "Кэш стриминга и торрентов",
+        cacheSectionDesc: "Автоматическая очистка старых неактивных файлов кэша при превышении лимита",
+        cacheCurrentLabel: { "Занято: \($0)" },
+        cacheUnlimited: "Без ограничений",
+        cacheClearBtn: "Очистить кэш",
+        cacheCleared: "Кэш очищен",
         updatesSectionTitle: "Обновления и о приложении",
         versionLabel: "Версия",
         developerLabel: "Разработчик",
@@ -314,7 +334,7 @@ struct AppStrings {
         tabLibrary: "Library",
         tabSearch: "Search",
         tabDownloads: "Downloads",
-        tabRemote: "Remote",
+        tabRemote: "PC",
         tabSettings: "Settings",
 
         unknownArtist: "Unknown Artist",
@@ -331,11 +351,11 @@ struct AppStrings {
         tracksCount: { $0 == 1 ? "1 track" : "\($0) tracks" },
 
         updateAvailableTitle: { "Update available \($0)" },
-        installViaTrollStore: "Install via TrollStore",
         downloadIpa: "Download .ipa",
         laterBtn: "Later",
         updateFallbackNotes: "A new version of Posluchac for iOS is available.",
         downloadingVersion: { "Downloading Posluchac v\($0)..." },
+        appUpdateDownloadTitle: { "Posluchac Update v\($0)" },
         savedToFiles: { "Saved to Files: Posluchac-v\($0).ipa" },
         downloadError: { "Download error: \($0)" },
         latestVersionMsg: { "You have the latest version (v\($0))" },
@@ -396,7 +416,7 @@ struct AppStrings {
         coreNotLoadedSubtitle: "Build PosluchacCore.xcframework to search and download torrents",
         searchingProgress: "Searching...",
         searchEmptyTitle: "Search music on torrents",
-        searchEmptySubtitle: "Add JSON sources and enter a query",
+        searchEmptySubtitle: "Add JSON sources in Settings and enter a query",
         fetchingMetadata: "Fetching torrent metadata...",
         sourceAdded: "Source added",
         sourcesUpdated: "Sources updated",
@@ -418,7 +438,7 @@ struct AppStrings {
         resumeBtn: "Resume",
         pauseBtn: "Pause",
 
-        remoteTitle: "PC Remote",
+        remoteTitle: "PC",
         connectedLabel: "Connected",
         lanConnectionTitle: "LAN Connection",
         findPcBtn: "Find PC",
@@ -448,6 +468,16 @@ struct AppStrings {
         chooseFolderBtn: "Choose folder",
         resetFolderBtn: "Reset to app folder",
         rescanLibraryBtn: "Rescan",
+        sourcesSectionTitle: "Search Sources (JSON)",
+        sourcesSectionDesc: "JSON release catalogs. The default RuTracker index is preconfigured; you can add custom URLs.",
+        sourceUrlPlaceholder: "Source URL (.json)",
+        syncAllBtn: "Sync all",
+        cacheSectionTitle: "Streaming & Torrent Cache",
+        cacheSectionDesc: "Automatically deletes oldest inactive cached files when exceeding the limit",
+        cacheCurrentLabel: { "Used: \($0)" },
+        cacheUnlimited: "Unlimited",
+        cacheClearBtn: "Clear cache",
+        cacheCleared: "Cache cleared",
         updatesSectionTitle: "Updates & About",
         versionLabel: "Version",
         developerLabel: "Developer",

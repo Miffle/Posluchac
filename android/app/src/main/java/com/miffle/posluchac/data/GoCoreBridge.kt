@@ -43,12 +43,36 @@ object GoCoreBridge {
 
     fun addSource(url: String): String {
         val cls = mobileClass ?: return "Go core AAR not bundled"
-        return cls.getMethod("addSource", String::class.java).invoke(null, url) as? String ?: ""
+        val raw = cls.getMethod("addSource", String::class.java).invoke(null, url) as? String ?: "{}"
+        return runCatching { JSONObject(raw).optString("error", "") }.getOrDefault("")
+    }
+
+    fun deleteSource(id: Long): String {
+        val cls = mobileClass ?: return "Go core AAR not bundled"
+        return cls.getMethod("deleteSource", Long::class.javaPrimitiveType).invoke(null, id) as? String ?: ""
     }
 
     fun syncSources(): String {
         val cls = mobileClass ?: return "Go core AAR not bundled"
         return cls.getMethod("syncSources").invoke(null) as? String ?: ""
+    }
+
+    fun getCacheStats(): CacheStats {
+        val cls = mobileClass ?: return CacheStats()
+        val raw = cls.getMethod("getCacheStats").invoke(null) as? String ?: "{}"
+        return runCatching { json.decodeFromString<CacheStats>(raw) }.getOrDefault(CacheStats())
+    }
+
+    fun setCacheLimitMB(limitMB: Int): String {
+        val cls = mobileClass ?: return "Go core AAR not bundled"
+        return cls.getMethod("setCacheLimitMB", Long::class.javaPrimitiveType)
+            .invoke(null, limitMB.toLong()) as? String ?: ""
+    }
+
+    fun clearCache(): Long {
+        val cls = mobileClass ?: return 0L
+        val raw = cls.getMethod("clearCache").invoke(null) as? String ?: "{}"
+        return runCatching { JSONObject(raw).optLong("freedBytes", 0L) }.getOrDefault(0L)
     }
 
     fun addFromResultPending(magnetUri: String, title: String): PendingTorrent {

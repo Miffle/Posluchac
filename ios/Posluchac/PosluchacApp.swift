@@ -114,11 +114,6 @@ private struct MainContentView: View {
             ),
             presenting: vm.updateInfo
         ) { info in
-            if vm.isTrollStoreAvailable {
-                Button(vm.s.installViaTrollStore) {
-                    vm.openUpdateInTrollStore(info)
-                }
-            }
             Button(vm.s.downloadIpa) {
                 Task { await vm.downloadUpdateIpa(info) }
             }

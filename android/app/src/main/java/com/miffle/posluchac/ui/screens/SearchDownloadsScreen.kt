@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Source
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,13 +62,11 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
     val results by vm.searchResults.collectAsState()
     val isSearching by vm.isSearching.collectAsState()
     val isInspecting by vm.isInspectingTorrent.collectAsState()
-    val sources by vm.sources.collectAsState()
     val pending by vm.pendingTorrent.collectAsState()
     val downloads by vm.downloads.collectAsState()
     val wifiWarning by vm.wifiWarningPending.collectAsState()
 
     var query by remember { mutableStateOf("") }
-    var showSourcesDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -77,16 +74,7 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(s.searchTitle, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            IconButton(onClick = { showSourcesDialog = true }, enabled = vm.goCoreAvailable) {
-                Icon(Icons.Default.Source, contentDescription = "Sources", tint = AccentAmber)
-            }
-        }
+        Text(s.searchTitle, color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
 
         if (!vm.goCoreAvailable) {
             Card(
@@ -274,40 +262,6 @@ fun SearchDownloadsScreen(vm: MainViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { vm.cancelWifiWarning() }) { Text(s.cancel) }
-            }
-        )
-    }
-
-    // Sources dialog
-    if (showSourcesDialog) {
-        var newUrl by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showSourcesDialog = false },
-            title = { Text(s.jsonSourcesTitle(sources.size)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = newUrl,
-                        onValueChange = { newUrl = it },
-                        label = { Text(s.sourceUrlLabel) },
-                        singleLine = true
-                    )
-                    sources.forEach { sItem ->
-                        Text("• ${sItem.name} (${sItem.itemCount})", fontSize = 13.sp, color = TextSecondary)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        vm.addSource(newUrl)
-                        newUrl = ""
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentAmber, contentColor = AccentText)
-                ) { Text(s.add) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSourcesDialog = false }) { Text(s.close) }
             }
         )
     }

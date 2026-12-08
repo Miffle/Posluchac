@@ -28,13 +28,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -68,8 +67,7 @@ import com.miffle.posluchac.ui.LocalStrings
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.screens.LibraryScreen
 import com.miffle.posluchac.ui.screens.LocalNowPlayingSheet
-import com.miffle.posluchac.ui.screens.PcSyncScreen
-import com.miffle.posluchac.ui.screens.RemoteScreen
+import com.miffle.posluchac.ui.screens.PcScreen
 import com.miffle.posluchac.ui.screens.SearchDownloadsScreen
 import com.miffle.posluchac.ui.screens.SettingsScreen
 import com.miffle.posluchac.ui.stringsFor
@@ -125,8 +123,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun PosluchacApp(vm: MainViewModel) {
-    // Default screen on launch is Library (index 2)
-    var selectedTab by rememberSaveable { mutableIntStateOf(2) }
+    // Default screen on launch is Library (index 0)
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val localPlayerState by vm.localPlayerState.collectAsState()
     val showFullPlayer by vm.showFullPlayer.collectAsState()
     val updateInfo by vm.updateInfo.collectAsState()
@@ -144,15 +142,14 @@ private fun PosluchacApp(vm: MainViewModel) {
             }
         }
 
-        BackHandler(enabled = !showFullPlayer && selectedTab != 2) {
-            selectedTab = 2
+        BackHandler(enabled = !showFullPlayer && selectedTab != 0) {
+            selectedTab = 0
         }
 
         val tabs = listOf(
-            s.tabRemote to Icons.Default.SettingsRemote,
-            s.tabSync to Icons.Default.CloudDownload,
             s.tabLibrary to Icons.Default.LibraryMusic,
             s.tabSearch to Icons.Default.Search,
+            s.tabPc to Icons.Default.Computer,
             s.tabSettings to Icons.Default.Settings
         )
 
@@ -218,11 +215,10 @@ private fun PosluchacApp(vm: MainViewModel) {
         ) { innerPadding ->
             Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                 when (selectedTab) {
-                    0 -> RemoteScreen(vm)
-                    1 -> PcSyncScreen(vm)
-                    2 -> LibraryScreen(vm)
-                    3 -> SearchDownloadsScreen(vm)
-                    4 -> SettingsScreen(vm)
+                    0 -> LibraryScreen(vm)
+                    1 -> SearchDownloadsScreen(vm)
+                    2 -> PcScreen(vm)
+                    3 -> SettingsScreen(vm)
                 }
             }
         }

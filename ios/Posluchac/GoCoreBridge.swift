@@ -58,7 +58,12 @@ final class GoCoreBridge: ObservableObject {
 
     func addSource(url: String) -> String {
         #if canImport(PosluchacCore)
-        return MobileAddSource(url)
+        let raw = MobileAddSource(url)
+        guard let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return ""
+        }
+        return (obj["error"] as? String) ?? ""
         #else
         return "PosluchacCore not bundled"
         #endif
@@ -136,6 +141,41 @@ final class GoCoreBridge: ObservableObject {
     func cancelPendingTorrent(infoHash: String) {
         #if canImport(PosluchacCore)
         MobileCancelPendingTorrent(infoHash)
+        #endif
+    }
+
+    func getCacheStats() -> CacheStats {
+        #if canImport(PosluchacCore)
+        let raw = MobileGetCacheStats()
+        guard let data = raw.data(using: .utf8),
+              let parsed = try? JSONDecoder().decode(CacheStats.self, from: data) else {
+            return CacheStats(sizeBytes: 0, limitMB: 0)
+        }
+        return parsed
+        #else
+        return CacheStats(sizeBytes: 0, limitMB: 0)
+        #endif
+    }
+
+    func setCacheLimitMB(_ limitMB: Int) -> String {
+        #if canImport(PosluchacCore)
+        return MobileSetCacheLimitMB(limitMB)
+        #else
+        return "PosluchacCore not bundled"
+        #endif
+    }
+
+    func clearCache() -> Int64 {
+        #if canImport(PosluchacCore)
+        let raw = MobileClearCache()
+        guard let data = raw.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let freed = obj["freedBytes"] as? NSNumber else {
+            return 0
+        }
+        return freed.int64Value
+        #else
+        return 0
         #endif
     }
 

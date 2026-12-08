@@ -2,8 +2,6 @@ import SwiftUI
 
 struct SearchView: View {
     @ObservedObject var vm: MainViewModel
-    @State private var showSourcesSheet = false
-    @State private var newSourceUrl = ""
     @State private var selectedFiles: Set<String> = []
 
     var body: some View {
@@ -90,9 +88,6 @@ struct SearchView: View {
             .navigationBarHidden(true)
         }
         .navigationViewStyle(.stack)
-        .sheet(isPresented: $showSourcesSheet) {
-            sourcesSheet
-        }
         .sheet(
             isPresented: Binding(
                 get: { vm.pendingTorrent != nil },
@@ -129,18 +124,6 @@ struct SearchView: View {
                 .font(.system(size: 24, weight: .bold))
                 .foregroundColor(PosluchacColors.textPrimary)
             Spacer()
-            Button {
-                Haptics.click()
-                showSourcesSheet = true
-            } label: {
-                Label(vm.s.sourcesBtnCount(vm.sources.count), systemImage: "tray.full")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(PosluchacColors.accentAmber)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(PosluchacColors.surfaceCard)
-                    .cornerRadius(16)
-            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
@@ -203,63 +186,6 @@ struct SearchView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 10)
-    }
-
-    private var sourcesSheet: some View {
-        NavigationView {
-            List {
-                Section(vm.s.addJsonSourceSection) {
-                    HStack {
-                        TextField("https://...", text: $newSourceUrl)
-                            .keyboardType(.URL)
-                            .autocapitalization(.none)
-                        Button(vm.s.add) {
-                            let url = newSourceUrl
-                            newSourceUrl = ""
-                            Task { await vm.addSource(url: url) }
-                        }
-                        .disabled(newSourceUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-
-                Section(vm.s.activeSourcesSection) {
-                    if vm.sources.isEmpty {
-                        Text(vm.s.noSourcesText)
-                            .foregroundColor(.secondary)
-                    } else {
-                        ForEach(vm.sources) { src in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(src.name)
-                                    .font(.headline)
-                                Text(vm.s.sourceItemsLine(src.itemCount, src.url))
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .swipeActions {
-                                Button(role: .destructive) {
-                                    Task { await vm.deleteSource(id: src.id) }
-                                } label: {
-                                    Label(vm.s.delete, systemImage: "trash")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle(vm.s.sourcesSheetTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(vm.s.refreshBtn) {
-                        Task { await vm.syncSources() }
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(vm.s.done) { showSourcesSheet = false }
-                }
-            }
-        }
     }
 
     private func torrentFilePickerSheet(pending: PendingTorrent) -> some View {
@@ -339,7 +265,7 @@ struct DownloadsView: View {
                     .padding(.top, 10)
                     .padding(.bottom, 8)
 
-                    if vm.downloads.isEmpty {
+                    if vm.downloads.isEmpty && vm.updateDownloadProgress == nil {
                         Spacer()
                         VStack(spacing: 10) {
                             Image(systemName: "arrow.down.circle")
@@ -356,7 +282,43 @@ struct DownloadsView: View {
                         }
                         Spacer()
                     } else {
-                        List(vm.downloads) { item in
+                        List {
+                            if let ipaProgress = vm.updateDownloadProgress {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text(vm.s.appUpdateDownloadTitle(vm.updateDownloadingVersion ?? ""))
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(PosluchacColors.textPrimary)
+                                        Spacer()
+                                        Text(String(format: "%.0f%%", ipaProgress * 100))
+                                            .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                            .foregroundColor(PosluchacColors.accentAmber)
+                                    }
+
+                                    ProgressView(value: ipaProgress, total: 1.0)
+                                        .tint(PosluchacColors.accentAmber)
+
+                                    HStack {
+                                        let writtenStr = ByteCountFormatter.string(fromByteCount: vm.updateDownloadBytesWritten, countStyle: .file)
+                                        let totalStr = vm.updateDownloadBytesTotal > 0
+                                            ? ByteCountFormatter.string(fromByteCount: vm.updateDownloadBytesTotal, countStyle: .file)
+                                            : "..."
+                                        Text("\(writtenStr) / \(totalStr)")
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundColor(PosluchacColors.textSecondary)
+                                        Spacer()
+                                        Button(vm.s.cancel, role: .destructive) {
+                                            vm.cancelUpdateDownload()
+                                        }
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(PosluchacColors.dangerRed)
+                                    }
+                                }
+                                .padding(.vertical, 6)
+                                .listRowBackground(PosluchacColors.bgPrimary)
+                            }
+
+                            ForEach(vm.downloads) { item in
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
                                     Text(item.name)
@@ -407,6 +369,7 @@ struct DownloadsView: View {
                             }
                             .padding(.vertical, 6)
                             .listRowBackground(PosluchacColors.bgPrimary)
+                            }
                         }
                         .listStyle(.plain)
                     }
