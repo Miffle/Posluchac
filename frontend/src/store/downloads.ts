@@ -54,7 +54,10 @@ export interface PendingTorrent {
 export const useDownloadsStore = defineStore('downloads', () => {
   const downloads = ref<DownloadProgress[]>([])
   const files = ref<Record<string, TorrentFile[]>>({}) // infoHash → files
+  const expanded = ref<Record<string, boolean>>({}) // infoHash → expanded in UI
+  const fileFetchGen = new Map<string, number>()
   let pollInterval: ReturnType<typeof setInterval> | null = null
+  let isPolling = false
 
   async function refreshProgress() {
     try {
@@ -64,26 +67,45 @@ export const useDownloadsStore = defineStore('downloads', () => {
   }
 
   function startPolling() {
+    stopPolling()
     // Initial fetch immediately
     refreshProgress()
 
     pollInterval = setInterval(async () => {
+      if (isPolling) return
+      isPolling = true
       try {
         const progress = await GetProgress()
         downloads.value = (progress || []) as DownloadProgress[]
+        const activeHashes = new Set(downloads.value.map(d => d.infoHash))
 
-        // If any torrent is currently expanded, refresh its files to update per-file progress
-        for (const hash of Object.keys(files.value)) {
-          if (files.value[hash]) {
+        // Refresh files only for currently expanded, active torrents
+        for (const hash of Object.keys(expanded.value)) {
+          if (!expanded.value[hash] || !activeHashes.has(hash)) continue
+          try {
             await fetchFiles(hash)
-          }
+          } catch { /* keep polling remaining expanded torrents */ }
         }
       } catch { /* ignore */ }
+      finally {
+        isPolling = false
+      }
     }, 1000)
   }
 
   function stopPolling() {
-    if (pollInterval) clearInterval(pollInterval)
+    if (pollInterval) {
+      clearInterval(pollInterval)
+      pollInterval = null
+    }
+  }
+
+  function setExpanded(infoHash: string, isExpanded: boolean) {
+    if (isExpanded) {
+      expanded.value[infoHash] = true
+    } else {
+      delete expanded.value[infoHash]
+    }
   }
 
   async function addMagnet(uri: string) {
@@ -106,7 +128,7 @@ export const useDownloadsStore = defineStore('downloads', () => {
   async function downloadSelectedFiles(infoHash: string, selectedPaths: string[]) {
     const res = await DownloadSelectedFiles(infoHash, selectedPaths)
     await refreshProgress()
-    if (files.value[infoHash]) {
+    if (expanded.value[infoHash] || files.value[infoHash]) {
       await fetchFiles(infoHash)
     }
     return res
@@ -114,26 +136,35 @@ export const useDownloadsStore = defineStore('downloads', () => {
 
   async function pause(infoHash: string) {
     await PauseTorrent(infoHash)
+    await refreshProgress()
   }
 
   async function resume(infoHash: string) {
     await ResumeTorrent(infoHash)
+    await refreshProgress()
   }
 
   async function remove(infoHash: string, deleteFiles: boolean) {
+    fileFetchGen.set(infoHash, (fileFetchGen.get(infoHash) ?? 0) + 1)
     await RemoveTorrent(infoHash, deleteFiles)
     delete files.value[infoHash]
+    delete expanded.value[infoHash]
+    await refreshProgress()
   }
 
   async function fetchFiles(infoHash: string) {
+    const gen = fileFetchGen.get(infoHash) ?? 0
     const list = await ListTorrentFiles(infoHash)
+    if ((fileFetchGen.get(infoHash) ?? 0) !== gen) {
+      return files.value[infoHash] ?? []
+    }
     files.value[infoHash] = (list || []) as TorrentFile[]
     return files.value[infoHash]
   }
 
   async function addFile(infoHash: string, filePath: string) {
     await AddTorrentFileToDownload(infoHash, filePath)
-    await fetchFiles(infoHash)
+    await Promise.all([fetchFiles(infoHash), refreshProgress()])
   }
 
   async function cancelPendingTorrent(infoHash: string) {
@@ -144,12 +175,14 @@ export const useDownloadsStore = defineStore('downloads', () => {
 
   async function removeFile(infoHash: string, filePath: string) {
     await RemoveTorrentFileFromDownload(infoHash, filePath)
-    await fetchFiles(infoHash)
+    await Promise.all([fetchFiles(infoHash), refreshProgress()])
   }
 
   return {
     downloads,
     files,
+    expanded,
+    setExpanded,
     refreshProgress,
     startPolling,
     stopPolling,

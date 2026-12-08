@@ -50,9 +50,6 @@ const sortedDownloads = computed(() => {
   })
 })
 
-// Expanded: infoHash → show file list
-const expanded = ref<Record<string, boolean>>({})
-
 onMounted(async () => {
   try {
     downloadDir.value = await GetDownloadDir()
@@ -63,17 +60,31 @@ onMounted(async () => {
 })
 
 async function openFolder() {
-  await OpenDownloadFolder()
+  try {
+    await OpenDownloadFolder()
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
 }
 
 async function openFile(infoHash: string, path: string) {
-  await OpenFileInFolder(infoHash, path)
+  try {
+    await OpenFileInFolder(infoHash, path)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
 }
 
 async function toggleExpand(infoHash: string) {
-  expanded.value[infoHash] = !expanded.value[infoHash]
-  if (expanded.value[infoHash] && !downloads.files[infoHash]) {
-    await downloads.fetchFiles(infoHash)
+  const next = !downloads.expanded[infoHash]
+  downloads.setExpanded(infoHash, next)
+  if (next && !downloads.files[infoHash]) {
+    try {
+      await downloads.fetchFiles(infoHash)
+    } catch (e: any) {
+      downloads.setExpanded(infoHash, false)
+      dialog.toast(e?.message || String(e), 'error')
+    }
   }
 }
 
@@ -112,8 +123,28 @@ function stateLabel(state: string) {
     metadata: t('downloads.statusMetadata')
   }[state] ?? state
 }
+async function onPause(infoHash: string) {
+  try {
+    await downloads.pause(infoHash)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
+async function onResume(infoHash: string) {
+  try {
+    await downloads.resume(infoHash)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
 async function onAddFile(infoHash: string, file: any) {
-  await downloads.addFile(infoHash, file.path)
+  try {
+    await downloads.addFile(infoHash, file.path)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
 }
 
 async function onDeleteFile(infoHash: string, file: any) {
@@ -125,7 +156,11 @@ async function onDeleteFile(infoHash: string, file: any) {
     danger: true
   })
   if (ok) {
-    await downloads.removeFile(infoHash, file.path)
+    try {
+      await downloads.removeFile(infoHash, file.path)
+    } catch (e: any) {
+      dialog.toast(e?.message || String(e), 'error')
+    }
   }
 }
 
@@ -140,7 +175,11 @@ async function onDeleteTorrent(d: any) {
     cancelText: t('common.cancel')
   })
   if (!choice) return
-  await downloads.remove(d.infoHash, choice === 'with_files')
+  try {
+    await downloads.remove(d.infoHash, choice === 'with_files')
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
 }
 </script>
 
@@ -186,7 +225,7 @@ async function onDeleteTorrent(d: any) {
           <div class="download-actions">
             <button
               class="ctrl"
-              @click="downloads.pause(d.infoHash)"
+              @click="onPause(d.infoHash)"
               v-if="d.state === 'downloading' || d.state === 'seeding'"
               :title="d.state === 'seeding' ? t('downloads.stopSeeding') : t('downloads.pauseTorrent')"
             >
@@ -194,15 +233,15 @@ async function onDeleteTorrent(d: any) {
             </button>
             <button
               class="ctrl"
-              @click="downloads.resume(d.infoHash)"
+              @click="onResume(d.infoHash)"
               v-if="d.state === 'paused'"
               :title="d.percentDone >= 100 ? t('downloads.resumeSeeding') : t('downloads.resumeTorrent')"
             >
               <Play :size="14" :stroke-width="2" fill="currentColor" />
             </button>
-            <button class="ctrl ctrl-files" @click="toggleExpand(d.infoHash)" :title="expanded[d.infoHash] ? t('downloads.collapseFiles') : t('downloads.showFiles')">
+            <button class="ctrl ctrl-files" @click="toggleExpand(d.infoHash)" :title="downloads.expanded[d.infoHash] ? t('downloads.collapseFiles') : t('downloads.showFiles')">
               <FolderOpen :size="14" :stroke-width="1.8" />
-              <ChevronUp v-if="expanded[d.infoHash]" :size="12" :stroke-width="2" />
+              <ChevronUp v-if="downloads.expanded[d.infoHash]" :size="12" :stroke-width="2" />
               <ChevronDown v-else :size="12" :stroke-width="2" />
             </button>
             <button class="ctrl" @click="openFolder" :title="t('downloads.showInFolder')">
@@ -219,12 +258,12 @@ async function onDeleteTorrent(d: any) {
             <div
               class="progress-fill"
               :style="{
-                width: d.state === 'metadata' ? '100%' : d.percentDone + '%',
+                width: d.state === 'metadata' ? '100%' : Math.min(100, Math.max(0, d.percentDone || 0)) + '%',
                 background: d.state === 'metadata' ? undefined : stateColor(d.state)
               }"
             ></div>
           </div>
-          <span class="pct">{{ d.state === 'metadata' ? '...' : d.percentDone.toFixed(1) + '%' }}</span>
+          <span class="pct">{{ d.state === 'metadata' ? '...' : (d.percentDone ?? 0).toFixed(1) + '%' }}</span>
         </div>
 
         <div class="download-meta">
@@ -262,7 +301,7 @@ async function onDeleteTorrent(d: any) {
         </div>
 
         <!-- File list (expanded) with individual download/delete actions -->
-        <div class="file-list" v-if="expanded[d.infoHash]">
+        <div class="file-list" v-if="downloads.expanded[d.infoHash]">
           <div v-if="!downloads.files[d.infoHash]" class="loading">{{ t('downloads.loadingFiles') }}</div>
           <div
             v-for="f in downloads.files[d.infoHash]"

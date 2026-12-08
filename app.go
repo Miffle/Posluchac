@@ -231,9 +231,15 @@ func (a *App) shutdown(_ context.Context) {
 	if a.lanServer != nil {
 		a.lanServer.Stop()
 	}
-	a.player.Stop()
-	a.engine.Close()
-	_ = a.library.Close()
+	if a.player != nil {
+		a.player.Stop()
+	}
+	if a.engine != nil {
+		a.engine.Close()
+	}
+	if a.library != nil {
+		_ = a.library.Close()
+	}
 	logger.Info("app", "shutdown complete")
 	logger.Close()
 }
@@ -670,11 +676,17 @@ func (a *App) rebuildSearcher() {
 
 // AddMagnet adds a torrent via magnet link. Returns the info hash.
 func (a *App) AddMagnet(magnetURI string) (string, error) {
+	if a.engine == nil {
+		return "", fmt.Errorf("torrent engine not initialized")
+	}
 	return a.engine.AddMagnet(magnetURI)
 }
 
 // AddTorrentFile adds a torrent from a local .torrent file.
 func (a *App) AddTorrentFile(filePath string) (string, error) {
+	if a.engine == nil {
+		return "", fmt.Errorf("torrent engine not initialized")
+	}
 	return a.engine.AddTorrentFile(filePath)
 }
 
@@ -690,6 +702,9 @@ type PendingTorrent struct {
 // fetches metadata, and returns the file list WITHOUT starting download.
 // The frontend should then call DownloadSelectedFiles with chosen paths.
 func (a *App) AddFromResultPending(result search.Result) (PendingTorrent, error) {
+	if a.engine == nil {
+		return PendingTorrent{}, fmt.Errorf("torrent engine not initialized")
+	}
 	var infoHash string
 	var files []torrentpkg.FileInfo
 	var err error
@@ -737,6 +752,9 @@ func (a *App) AddFromResultPending(result search.Result) (PendingTorrent, error)
 }
 
 func (a *App) addTorrentBytesPending(data []byte) (string, []torrentpkg.FileInfo, error) {
+	if a.engine == nil {
+		return "", nil, fmt.Errorf("torrent engine not initialized")
+	}
 	tmp, tmpErr := os.CreateTemp("", "tp-*.torrent")
 	if tmpErr != nil {
 		return "", nil, tmpErr
@@ -753,6 +771,9 @@ func (a *App) addTorrentBytesPending(data []byte) (string, []torrentpkg.FileInfo
 // DownloadSelectedFiles starts downloading only the specified file paths
 // within the torrent identified by infoHash.
 func (a *App) DownloadSelectedFiles(infoHash string, selectedPaths []string) error {
+	if a.engine == nil {
+		return fmt.Errorf("torrent engine not initialized")
+	}
 	return a.engine.DownloadSelectedFiles(infoHash, selectedPaths)
 }
 
@@ -769,6 +790,9 @@ func (a *App) CancelPendingTorrent(infoHash string) {
 				return
 			}
 		}
+	}
+	if a.engine == nil {
+		return
 	}
 	a.engine.CancelPendingTorrent(infoHash)
 }
@@ -801,16 +825,25 @@ func (a *App) GetProgress() []torrentpkg.DownloadProgress {
 
 // ListTorrentFiles returns audio files within a torrent.
 func (a *App) ListTorrentFiles(infoHash string) ([]torrentpkg.FileInfo, error) {
+	if a.engine == nil {
+		return nil, fmt.Errorf("torrent engine not initialized")
+	}
 	return a.engine.ListFiles(infoHash)
 }
 
 // AddTorrentFileToDownload starts downloading an individual file from an existing torrent.
 func (a *App) AddTorrentFileToDownload(infoHash, filePath string) error {
+	if a.engine == nil {
+		return fmt.Errorf("torrent engine not initialized")
+	}
 	return a.engine.AddFileToTorrent(infoHash, filePath)
 }
 
 // RemoveTorrentFileFromDownload cancels downloading of an individual file, deletes its local copy, and cleans up the library.
 func (a *App) RemoveTorrentFileFromDownload(infoHash, filePath string) error {
+	if a.engine == nil {
+		return fmt.Errorf("torrent engine not initialized")
+	}
 	if err := a.engine.RemoveFileFromTorrent(infoHash, filePath); err != nil {
 		return err
 	}
@@ -821,17 +854,38 @@ func (a *App) RemoveTorrentFileFromDownload(infoHash, filePath string) error {
 
 // PauseTorrent pauses a torrent download.
 func (a *App) PauseTorrent(infoHash string) error {
+	if a.engine == nil {
+		return fmt.Errorf("torrent engine not initialized")
+	}
 	return a.engine.PauseTorrent(infoHash)
 }
 
 // ResumeTorrent resumes a paused torrent.
 func (a *App) ResumeTorrent(infoHash string) error {
+	if a.engine == nil {
+		return fmt.Errorf("torrent engine not initialized")
+	}
 	return a.engine.ResumeTorrent(infoHash)
 }
 
 // RemoveTorrent removes a torrent. deleteFiles=true also deletes local files.
 func (a *App) RemoveTorrent(infoHash string, deleteFiles bool) error {
-	return a.engine.RemoveTorrent(infoHash, deleteFiles)
+	if a.engine == nil {
+		return fmt.Errorf("torrent engine not initialized")
+	}
+	if a.player != nil {
+		st := a.player.Status()
+		if st.Track != nil && strings.EqualFold(st.Track.InfoHash, infoHash) {
+			a.player.Stop()
+		}
+	}
+	if err := a.engine.RemoveTorrent(infoHash, deleteFiles); err != nil {
+		return err
+	}
+	if deleteFiles && a.library != nil {
+		_, _ = a.ScanLibrary()
+	}
+	return nil
 }
 
 // SpeedLimits holds bandwidth limitations in KB/s (0 = unlimited).
@@ -1026,6 +1080,9 @@ func (a *App) openAndLoadTrack(infoHash, filePath string, paused bool, positionS
 	}
 
 	if r == nil {
+		if a.engine == nil {
+			return fmt.Errorf("torrent engine not initialized")
+		}
 		r, err = a.engine.OpenFileReader(infoHash, filePath)
 		if err != nil {
 			return err
@@ -1286,6 +1343,12 @@ func (a *App) UpdateTrackMetadata(trackID int64, title, artist, album string, ye
 
 // ImportTrackToLibrary reads metadata from a torrent file and saves it to the library.
 func (a *App) ImportTrackToLibrary(infoHash, filePath string) (library.Track, error) {
+	if a.engine == nil {
+		return library.Track{}, fmt.Errorf("torrent engine not initialized")
+	}
+	if a.library == nil {
+		return library.Track{}, fmt.Errorf("library not initialized")
+	}
 	r, err := a.engine.OpenFileReader(infoHash, filePath)
 	if err != nil {
 		return library.Track{}, err
@@ -1372,6 +1435,9 @@ func (a *App) SaveCurrentStreamedTrack() (*library.Track, error) {
 	}
 
 	// Streamed from a torrent: ensure file is downloaded and exported
+	if a.engine == nil {
+		return nil, fmt.Errorf("torrent engine not initialized")
+	}
 	exportedPath, err := a.engine.ExportStreamedFile(infoHash, filePath, a.downloadDir, 60*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("export track: %w", err)
@@ -1628,10 +1694,12 @@ func (a *App) OpenDownloadFolder() error {
 
 // OpenFileInFolder opens Explorer and highlights the downloaded file.
 func (a *App) OpenFileInFolder(infoHash, filePath string) error {
-	fullPath := a.engine.GetFileDiskPath(infoHash, filePath)
-	if fullPath != "" {
-		if _, err := os.Stat(fullPath); err == nil {
-			return exec.Command("explorer", "/select,", fullPath).Start()
+	if a.engine != nil {
+		fullPath := a.engine.GetFileDiskPath(infoHash, filePath)
+		if fullPath != "" {
+			if _, err := os.Stat(fullPath); err == nil {
+				return exec.Command("explorer", "/select,", fullPath).Start()
+			}
 		}
 	}
 	return a.OpenDownloadFolder()
