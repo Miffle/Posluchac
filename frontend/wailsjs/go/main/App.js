@@ -10,6 +10,10 @@ export function AddFromResultPending(arg1) {
   return window['go']['main']['App']['AddFromResultPending'](arg1);
 }
 
+export function AddJackettSource(arg1, arg2, arg3) {
+  return window['go']['main']['App']['AddJackettSource'](arg1, arg2, arg3);
+}
+
 export function AddLibraryFolder(arg1) {
   return window['go']['main']['App']['AddLibraryFolder'](arg1);
 }
@@ -64,6 +68,10 @@ export function ConsumePendingDeepLink() {
 
 export function CreatePlaylist(arg1) {
   return window['go']['main']['App']['CreatePlaylist'](arg1);
+}
+
+export function DeleteJackettSource(arg1) {
+  return window['go']['main']['App']['DeleteJackettSource'](arg1);
 }
 
 export function DeleteLibraryTrack(arg1, arg2) {
@@ -180,6 +188,10 @@ export function ImportTrackToLibrary(arg1, arg2) {
 
 export function IsCurrentTrackSaved() {
   return window['go']['main']['App']['IsCurrentTrackSaved']();
+}
+
+export function ListJackettSources() {
+  return window['go']['main']['App']['ListJackettSources']();
 }
 
 export function ListPlaylists() {

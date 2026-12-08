@@ -17,7 +17,8 @@ import {
   Trash2,
   Check,
   Database,
-  Plus
+  Plus,
+  Server
 } from 'lucide-vue-next'
 import { useSettingsStore, type Language, type LibraryFolder } from '../store/settings'
 import { useUpdaterStore } from '../store/updater'
@@ -33,7 +34,10 @@ import {
   ListSources,
   AddSource,
   DeleteSource,
-  SyncSources
+  SyncSources,
+  ListJackettSources,
+  AddJackettSource,
+  DeleteJackettSource
 } from '../../wailsjs/go/main/App'
 
 const settings = useSettingsStore()
@@ -64,6 +68,60 @@ const sourcesList = ref<SourceItem[]>([])
 const newSourceUrl = ref('')
 const addingSource = ref(false)
 const sourceError = ref('')
+
+interface JackettSourceItem {
+  id: number
+  name: string
+  url: string
+  createdAt: string
+}
+
+const jackettList = ref<JackettSourceItem[]>([])
+const newJackettUrl = ref('')
+const newJackettApiKey = ref('')
+const newJackettName = ref('')
+const addingJackett = ref(false)
+const jackettError = ref('')
+
+async function loadJackettSources() {
+  try {
+    const res = await ListJackettSources()
+    jackettList.value = (res || []) as JackettSourceItem[]
+  } catch { /* ignore */ }
+}
+
+async function addJackettHandler() {
+  if (!newJackettUrl.value.trim() || addingJackett.value) return
+  addingJackett.value = true
+  jackettError.value = ''
+  try {
+    await AddJackettSource(
+      newJackettUrl.value.trim(),
+      newJackettApiKey.value.trim(),
+      newJackettName.value.trim()
+    )
+    newJackettUrl.value = ''
+    newJackettApiKey.value = ''
+    newJackettName.value = ''
+    await loadJackettSources()
+  } catch (e: any) {
+    jackettError.value = e?.message || String(e)
+  } finally {
+    addingJackett.value = false
+  }
+}
+
+async function removeJackettHandler(id: number) {
+  const ok = await dialog.confirm({
+    title: t('search.deleteJackettConfirmTitle'),
+    message: t('search.deleteJackettConfirmMsg'),
+    confirmText: t('common.delete'),
+    danger: true
+  })
+  if (!ok) return
+  await DeleteJackettSource(id)
+  await loadJackettSources()
+}
 
 async function loadSources(retries = 2) {
   for (let i = 0; i < retries; i++) {
@@ -296,6 +354,7 @@ function openGithub() {
 onMounted(async () => {
   refreshCacheStats()
   loadSources()
+  loadJackettSources()
   try {
     betaUpdatesEnabled.value = await GetBetaUpdatesEnabled()
   } catch { /* ignore */ }
@@ -482,6 +541,78 @@ async function handleToggleBetaUpdates(enabled: boolean) {
               class="folder-delete-btn"
               :title="t('common.delete')"
               @click="removeSourceHandler(src.id)"
+            >
+              <Trash2 :size="15" :stroke-width="1.8" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3.6 Jackett (Torznab) Section -->
+      <section class="settings-card">
+        <div class="card-header">
+          <div class="card-icon"><Server :size="18" :stroke-width="1.8" /></div>
+          <div>
+            <h2 class="card-title">{{ t('search.jackettTitle') }}</h2>
+            <p class="card-desc">{{ t('search.jackettDesc') }}</p>
+          </div>
+        </div>
+
+        <div class="sources-add-row">
+          <input
+            v-model="newJackettUrl"
+            type="text"
+            :placeholder="t('search.jackettUrlPlaceholder')"
+            class="custom-input source-url-input"
+            @keyup.enter="addJackettHandler"
+          />
+          <button class="action-btn" @click="addJackettHandler" :disabled="addingJackett">
+            <Plus v-if="!addingJackett" :size="15" :stroke-width="2" />
+            <span>{{ addingJackett ? t('search.addingJackett') : t('search.addSourceBtn') }}</span>
+          </button>
+        </div>
+
+        <div class="jackett-extra-row">
+          <input
+            v-model="newJackettApiKey"
+            type="password"
+            :placeholder="t('search.jackettApiKeyPlaceholder')"
+            class="custom-input jackett-extra-input"
+            @keyup.enter="addJackettHandler"
+          />
+          <input
+            v-model="newJackettName"
+            type="text"
+            :placeholder="t('search.jackettNamePlaceholder')"
+            class="custom-input jackett-extra-input"
+            @keyup.enter="addJackettHandler"
+          />
+        </div>
+
+        <p class="lan-hint" style="margin-top: 8px;">{{ t('search.jackettHint') }}</p>
+        <p v-if="jackettError" class="source-error-msg">{{ jackettError }}</p>
+
+        <div v-if="jackettList.length === 0" class="sources-empty-box">
+          <p>{{ t('search.noJackettSources') }}</p>
+          <p class="sub">{{ t('search.noJackettSourcesSub') }}</p>
+        </div>
+
+        <div v-else class="folders-list" style="margin-top: 12px; margin-bottom: 0;">
+          <div
+            v-for="jk in jackettList"
+            :key="jk.id"
+            class="folder-item"
+          >
+            <div class="source-item-info">
+              <div class="source-item-head">
+                <span class="source-item-name">{{ jk.name }}</span>
+              </div>
+              <span class="source-item-url" :title="jk.url">{{ jk.url }}</span>
+            </div>
+            <button
+              class="folder-delete-btn"
+              :title="t('common.delete')"
+              @click="removeJackettHandler(jk.id)"
             >
               <Trash2 :size="15" :stroke-width="1.8" />
             </button>
@@ -1489,6 +1620,20 @@ input:checked + .slider:before {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.jackett-extra-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.jackett-extra-input {
+  flex: 1;
+  min-width: 180px;
+  text-align: left;
+  font-family: var(--font-mono);
 }
 
 </style>

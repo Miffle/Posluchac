@@ -624,6 +624,7 @@ function sourceBadgeClass(source: string) {
   if (source === 'piratebay') return 'badge-pb'
   if (source === '1337x') return 'badge-x'
   if (source === 'magnet') return 'badge-magnet'
+  if (source === 'jackett' || source.startsWith('Jackett')) return 'badge-jackett'
   return 'badge-source'
 }
 </script>
@@ -1047,6 +1048,7 @@ function sourceBadgeClass(source: string) {
 .badge-pb { background: rgba(217, 83, 79, 0.14); color: #e68a87; border: 1px solid rgba(217, 83, 79, 0.25); }
 .badge-x  { background: rgba(110, 148, 196, 0.14); color: #90b4e0; border: 1px solid rgba(110, 148, 196, 0.25); }
 .badge-magnet { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+.badge-jackett { background: rgba(74, 179, 134, 0.14); color: #67d4a5; border: 1px solid rgba(74, 179, 134, 0.28); }
 .badge-source { background: var(--surface2); color: var(--text2); border: 1px solid var(--border); }
 
 .badge-format-lossless {

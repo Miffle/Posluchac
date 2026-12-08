@@ -44,6 +44,7 @@ type App struct {
 	sources      *sources.Manager
 	scraper      *sources.Scraper
 	searcher     *search.MultiSearcher
+	jackett      *search.JackettManager
 	rutracker    *search.RutrackerSearcher
 	lyrics       *lyrics.Client
 	hotkeys      *hotkeys.Manager
@@ -111,6 +112,11 @@ func (a *App) startup(ctx context.Context) {
 		} else {
 			// Start background auto-sync (refreshes stale sources every 24 h).
 			a.sources.StartAutoSync()
+		}
+		var jErr error
+		a.jackett, jErr = search.NewJackettManager(sqlDB)
+		if jErr != nil {
+			fmt.Println("jackett manager error:", jErr)
 		}
 	}
 	a.scraper = sources.NewScraper()
@@ -364,9 +370,30 @@ func (a *App) Search(query string, formatFilter string) []search.Result {
 		scraperQuery = scraperBase + " 320"
 	}
 
-	scraperResults := a.searcher.Search(a.ctx, scraperQuery, 30)
+	var (
+		wg             sync.WaitGroup
+		scraperResults []search.Result
+		jackettResults []search.Result
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if a.searcher != nil {
+			scraperResults = a.searcher.Search(a.ctx, scraperQuery, 30)
+		}
+	}()
+	if a.jackett != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			jackettResults = a.jackett.SearchAll(a.ctx, scraperQuery, 40)
+		}()
+	}
+	wg.Wait()
 
-	// Filter external scraper results for relevance and format constraints
+	combinedExternal := append(jackettResults, scraperResults...)
+
+	// Filter external scraper & Jackett results for relevance and format constraints
 	queryTokens := sources.ExtractTokens(cleanQuery)
 	var requiredTokens []string
 	for _, tok := range queryTokens {
@@ -376,8 +403,15 @@ func (a *App) Search(query string, formatFilter string) []search.Result {
 		}
 	}
 
+	seenHashes := make(map[string]bool)
+	for _, r := range results {
+		if h := strings.ToLower(strings.TrimSpace(r.InfoHash)); h != "" {
+			seenHashes[h] = true
+		}
+	}
+
 	var validScraperResults []search.Result
-	for _, r := range scraperResults {
+	for _, r := range combinedExternal {
 		if formatFilter != "" && formatFilter != "all" && !sources.MatchesFormat(r.Title, formatFilter) {
 			continue
 		}
@@ -394,6 +428,12 @@ func (a *App) Search(query string, formatFilter string) []search.Result {
 			if !matchedAll {
 				continue
 			}
+		}
+		if h := strings.ToLower(strings.TrimSpace(r.InfoHash)); h != "" {
+			if seenHashes[h] {
+				continue
+			}
+			seenHashes[h] = true
 		}
 		validScraperResults = append(validScraperResults, r)
 	}
@@ -436,6 +476,33 @@ func (a *App) SyncSources() error {
 		return nil
 	}
 	return a.sources.SyncAll()
+}
+
+// AddJackettSource validates and registers a Jackett / Torznab search endpoint.
+func (a *App) AddJackettSource(rawURL, apiKey, name string) (*search.JackettSource, error) {
+	a.waitForSources()
+	if a.jackett == nil {
+		return nil, fmt.Errorf("Jackett-менеджер не инициализирован")
+	}
+	return a.jackett.AddSource(rawURL, apiKey, name)
+}
+
+// ListJackettSources returns all configured Jackett / Torznab endpoints.
+func (a *App) ListJackettSources() ([]search.JackettSource, error) {
+	a.waitForSources()
+	if a.jackett == nil {
+		return nil, nil
+	}
+	return a.jackett.ListSources()
+}
+
+// DeleteJackettSource removes a saved Jackett / Torznab endpoint.
+func (a *App) DeleteJackettSource(id int64) error {
+	a.waitForSources()
+	if a.jackett == nil {
+		return fmt.Errorf("Jackett-менеджер не инициализирован")
+	}
+	return a.jackett.DeleteSource(id)
 }
 
 // ScrapeSeederResult is returned per-hash by ScrapeSeeders.
@@ -589,16 +656,7 @@ func (a *App) AddFromResultPending(result search.Result) (PendingTorrent, error)
 			if dlErr != nil {
 				return PendingTorrent{}, dlErr
 			}
-			tmp, tmpErr := os.CreateTemp("", "tp-*.torrent")
-			if tmpErr != nil {
-				return PendingTorrent{}, tmpErr
-			}
-			defer os.Remove(tmp.Name())
-			if _, wErr := tmp.Write(data); wErr != nil {
-				return PendingTorrent{}, wErr
-			}
-			tmp.Close()
-			infoHash, files, err = a.engine.AddTorrentFilePending(tmp.Name())
+			infoHash, files, err = a.addTorrentBytesPending(data)
 
 		case "1337x":
 			x := search.NewX1337Searcher()
@@ -609,7 +667,18 @@ func (a *App) AddFromResultPending(result search.Result) (PendingTorrent, error)
 			infoHash, files, err = a.engine.AddMagnetPending(magnet)
 
 		default:
-			return PendingTorrent{}, fmt.Errorf("cannot resolve torrent for source %q", result.Source)
+			if result.TorrentURL == "" {
+				return PendingTorrent{}, fmt.Errorf("cannot resolve torrent for source %q", result.Source)
+			}
+			resolvedMagnet, data, dlErr := search.ResolveTorrentURL(a.ctx, result.TorrentURL)
+			if dlErr != nil {
+				return PendingTorrent{}, dlErr
+			}
+			if resolvedMagnet != "" {
+				infoHash, files, err = a.engine.AddMagnetPending(resolvedMagnet)
+			} else {
+				infoHash, files, err = a.addTorrentBytesPending(data)
+			}
 		}
 	}
 
@@ -617,6 +686,20 @@ func (a *App) AddFromResultPending(result search.Result) (PendingTorrent, error)
 		return PendingTorrent{}, err
 	}
 	return PendingTorrent{InfoHash: infoHash, Name: result.Title, Files: files}, nil
+}
+
+func (a *App) addTorrentBytesPending(data []byte) (string, []torrentpkg.FileInfo, error) {
+	tmp, tmpErr := os.CreateTemp("", "tp-*.torrent")
+	if tmpErr != nil {
+		return "", nil, tmpErr
+	}
+	defer os.Remove(tmp.Name())
+	if _, wErr := tmp.Write(data); wErr != nil {
+		tmp.Close()
+		return "", nil, wErr
+	}
+	tmp.Close()
+	return a.engine.AddTorrentFilePending(tmp.Name())
 }
 
 // DownloadSelectedFiles starts downloading only the specified file paths

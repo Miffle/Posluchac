@@ -14,6 +14,8 @@ export function AddFromResult(arg1:search.Result):Promise<string>;
 
 export function AddFromResultPending(arg1:search.Result):Promise<main.PendingTorrent>;
 
+export function AddJackettSource(arg1:string,arg2:string,arg3:string):Promise<search.JackettSource>;
+
 export function AddLibraryFolder(arg1:string):Promise<library.Folder>;
 
 export function AddMagnet(arg1:string):Promise<string>;
@@ -41,6 +43,8 @@ export function ClearTorrentCache():Promise<number>;
 export function ConsumePendingDeepLink():Promise<boolean>;
 
 export function CreatePlaylist(arg1:string):Promise<number>;
+
+export function DeleteJackettSource(arg1:number):Promise<void>;
 
 export function DeleteLibraryTrack(arg1:number,arg2:boolean):Promise<void>;
 
@@ -99,6 +103,8 @@ export function ImportPlaylist():Promise<library.Playlist>;
 export function ImportTrackToLibrary(arg1:string,arg2:string):Promise<library.Track>;
 
 export function IsCurrentTrackSaved():Promise<boolean>;
+
+export function ListJackettSources():Promise<Array<search.JackettSource>>;
 
 export function ListPlaylists():Promise<Array<library.Playlist>>;
 
