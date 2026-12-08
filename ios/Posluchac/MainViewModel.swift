@@ -56,8 +56,21 @@ final class MainViewModel: ObservableObject {
     @Published var updateInfo: UpdateInfo? = nil
     @Published var downloadedUpdateIpa: IdentifiableURL? = nil
     @Published var isCheckingUpdates: Bool = false
+    @Published var updateDownloadProgress: Double? = nil
+    @Published var updateDownloadBytesWritten: Int64 = 0
+    @Published var updateDownloadBytesTotal: Int64 = 0
+    @Published var updateDownloadingVersion: String? = nil
     @Published var betaUpdatesEnabled: Bool = UserDefaults.standard.bool(forKey: "beta_updates_enabled")
     @Published var language: AppLanguage = AppLanguage.fromCode(UserDefaults.standard.string(forKey: "app_language"))
+
+    // Sources & Cache
+    @Published var isSyncingSources: Bool = false
+    @Published var cacheSizeBytes: Int64 = 0
+    @Published var cacheLimitMB: Int = 0
+    @Published var isClearingCache: Bool = false
+
+    private var ipaDownloadTask: URLSessionDownloadTask? = nil
+    private var ipaDownloadSession: URLSession? = nil
 
     var s: AppStrings {
         language == .en ? .en : .ru
@@ -110,6 +123,11 @@ final class MainViewModel: ObservableObject {
         }
         if isCoreAvailable {
             await loadSources()
+            await refreshCacheStats()
+            Task {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                await self.loadSources()
+            }
         }
     }
 
@@ -120,7 +138,9 @@ final class MainViewModel: ObservableObject {
 
     func addSource(url: String) async {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        guard !trimmed.isEmpty, !isSyncingSources else { return }
+        isSyncingSources = true
+        defer { isSyncingSources = false }
         let err = await Task.detached { GoCoreBridge.shared.addSource(url: trimmed) }.value
         if err.isEmpty {
             await loadSources()
@@ -140,6 +160,9 @@ final class MainViewModel: ObservableObject {
     }
 
     func syncSources() async {
+        guard !isSyncingSources else { return }
+        isSyncingSources = true
+        defer { isSyncingSources = false }
         let err = await Task.detached { GoCoreBridge.shared.syncSources() }.value
         if err.isEmpty {
             await loadSources()
@@ -147,6 +170,28 @@ final class MainViewModel: ObservableObject {
         } else {
             statusBanner = err
         }
+    }
+
+    func refreshCacheStats() async {
+        guard isCoreAvailable else { return }
+        let stats = await Task.detached { GoCoreBridge.shared.getCacheStats() }.value
+        cacheSizeBytes = stats.sizeBytes
+        cacheLimitMB = stats.limitMB
+    }
+
+    func setCacheLimitMB(_ limitMB: Int) async {
+        guard isCoreAvailable else { return }
+        _ = await Task.detached { GoCoreBridge.shared.setCacheLimitMB(limitMB) }.value
+        await refreshCacheStats()
+    }
+
+    func clearTorrentCache() async {
+        guard isCoreAvailable, !isClearingCache else { return }
+        isClearingCache = true
+        defer { isClearingCache = false }
+        _ = await Task.detached { GoCoreBridge.shared.clearCache() }.value
+        await refreshCacheStats()
+        statusBanner = s.cacheCleared
     }
 
     func performSearch() async {
@@ -437,38 +482,78 @@ final class MainViewModel: ObservableObject {
         }
     }
 
-    var isTrollStoreAvailable: Bool {
-        guard let url = URL(string: "apple-magnifier://") else { return false }
-        return UIApplication.shared.canOpenURL(url)
-    }
-
-    func openUpdateInTrollStore(_ info: UpdateInfo) {
-        var comps = URLComponents()
-        comps.scheme = "apple-magnifier"
-        comps.host = "install"
-        comps.queryItems = [URLQueryItem(name: "url", value: info.downloadUrl)]
-        guard let trollUrl = comps.url else { return }
-        UIApplication.shared.open(trollUrl)
-    }
-
     func downloadUpdateIpa(_ info: UpdateInfo) async {
-        guard let url = URL(string: info.downloadUrl) else { return }
+        guard updateDownloadProgress == nil, let url = URL(string: info.downloadUrl) else { return }
+        updateDownloadingVersion = info.version
+        updateDownloadBytesWritten = 0
+        updateDownloadBytesTotal = 0
+        updateDownloadProgress = 0.0
+        activeTab = .downloads
         statusBanner = s.downloadingVersion(info.version)
-        do {
-            let (tempURL, resp) = try await URLSession.shared.download(from: url)
-            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                statusBanner = s.downloadError("HTTP \(http.statusCode)")
-                return
-            }
-            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-            let dest = docs.appendingPathComponent("Posluchac-v\(info.version).ipa")
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.moveItem(at: tempURL, to: dest)
-            statusBanner = s.savedToFiles(info.version)
-            downloadedUpdateIpa = IdentifiableURL(url: dest)
-        } catch {
-            statusBanner = s.downloadError(error.localizedDescription)
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let delegate = IpaDownloadDelegate(
+                onProgress: { [weak self] progress, written, total in
+                    Task { @MainActor [weak self] in
+                        self?.updateDownloadProgress = progress
+                        self?.updateDownloadBytesWritten = written
+                        self?.updateDownloadBytesTotal = total
+                    }
+                },
+                onComplete: { [weak self] result in
+                    Task { @MainActor [weak self] in
+                        guard let self else {
+                            continuation.resume()
+                            return
+                        }
+                        self.ipaDownloadTask = nil
+                        self.ipaDownloadSession?.finishTasksAndInvalidate()
+                        self.ipaDownloadSession = nil
+                        self.updateDownloadProgress = nil
+                        self.updateDownloadingVersion = nil
+
+                        switch result {
+                        case .success(let (tempFile, resp)):
+                            if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                                try? FileManager.default.removeItem(at: tempFile)
+                                self.statusBanner = self.s.downloadError("HTTP \(http.statusCode)")
+                                continuation.resume()
+                                return
+                            }
+                            do {
+                                let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+                                let dest = docs.appendingPathComponent("Posluchac-v\(info.version).ipa")
+                                try? FileManager.default.removeItem(at: dest)
+                                try FileManager.default.moveItem(at: tempFile, to: dest)
+                                self.statusBanner = self.s.savedToFiles(info.version)
+                                self.downloadedUpdateIpa = IdentifiableURL(url: dest)
+                            } catch {
+                                try? FileManager.default.removeItem(at: tempFile)
+                                self.statusBanner = self.s.downloadError(error.localizedDescription)
+                            }
+                        case .failure(let err):
+                            let nsErr = err as NSError
+                            if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                                // Cancelled by user
+                            } else {
+                                self.statusBanner = self.s.downloadError(err.localizedDescription)
+                            }
+                        }
+                        continuation.resume()
+                    }
+                }
+            )
+
+            let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+            let task = session.downloadTask(with: url)
+            self.ipaDownloadSession = session
+            self.ipaDownloadTask = task
+            task.resume()
         }
+    }
+
+    func cancelUpdateDownload() {
+        ipaDownloadTask?.cancel()
     }
 
     private func isVersionNewer(_ remote: String, than current: String) -> Bool {
@@ -510,5 +595,65 @@ final class MainViewModel: ObservableObject {
             player.playQueue([track], startIndex: 0)
             isFullPlayerPresented = true
         }
+    }
+}
+
+private final class IpaDownloadDelegate: NSObject, URLSessionDownloadDelegate {
+    let onProgress: (Double, Int64, Int64) -> Void
+    let onComplete: (Result<(URL, URLResponse?), Error>) -> Void
+    private var finishedLocation: URL?
+
+    init(
+        onProgress: @escaping (Double, Int64, Int64) -> Void,
+        onComplete: @escaping (Result<(URL, URLResponse?), Error>) -> Void
+    ) {
+        self.onProgress = onProgress
+        self.onComplete = onComplete
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        let progress = totalBytesExpectedToWrite > 0
+            ? min(1.0, max(0.0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+            : 0.0
+        onProgress(progress, totalBytesWritten, totalBytesExpectedToWrite)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        let tmpCopy = FileManager.default.temporaryDirectory
+            .appendingPathComponent("posluchac_ipa_\(UUID().uuidString).ipa")
+        do {
+            try? FileManager.default.removeItem(at: tmpCopy)
+            try FileManager.default.copyItem(at: location, to: tmpCopy)
+            finishedLocation = tmpCopy
+        } catch {
+            finishedLocation = nil
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        if let error {
+            if let loc = finishedLocation { try? FileManager.default.removeItem(at: loc) }
+            onComplete(.failure(error))
+            return
+        }
+        guard let loc = finishedLocation else {
+            onComplete(.failure(URLError(.cannotCreateFile)))
+            return
+        }
+        onComplete(.success((loc, task.response)))
     }
 }

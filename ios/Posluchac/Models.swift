@@ -83,6 +83,11 @@ struct SourceItem: Codable, Identifiable {
     let itemCount: Int
 }
 
+struct CacheStats: Codable {
+    let sizeBytes: Int64
+    let limitMB: Int
+}
+
 struct TorrentFile: Codable, Identifiable {
     var id: String { path }
     let path: String
