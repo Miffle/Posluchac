@@ -86,3 +86,25 @@ func TestVersionSynchronization(t *testing.T) {
 			updaterVer, pkgVer, wailsVer)
 	}
 }
+
+func TestIsNewerVersion(t *testing.T) {
+	cases := []struct {
+		latest  string
+		current string
+		want    bool
+	}{
+		{"1.8.1", "1.8.0", true},
+		{"1.8.1-beta.1", "1.8.0", true},
+		{"1.8.1-beta.2", "1.8.1-beta.1", true},
+		{"1.8.1-beta.10", "1.8.1-beta.2", true},
+		{"1.8.1-rc.1", "1.8.1-beta.2", true},
+		{"1.8.1", "1.8.1-beta.2", true},
+		{"1.8.1-beta.1", "1.8.1", false},
+		{"1.8.1", "1.8.1", false},
+	}
+	for _, tc := range cases {
+		if got := updater.IsNewerVersion(tc.latest, tc.current); got != tc.want {
+			t.Errorf("IsNewerVersion(%q, %q) = %v, want %v", tc.latest, tc.current, got, tc.want)
+		}
+	}
+}

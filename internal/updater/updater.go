@@ -18,10 +18,13 @@ import (
 )
 
 const (
-	CurrentVersion = "1.8.1"
-	RepoOwner      = "Miffle"
-	RepoName       = "Posluchac"
+	RepoOwner = "Miffle"
+	RepoName  = "Posluchac"
 )
+
+// CurrentVersion is the semantic version reported by the app and updater.
+// It may be overridden at link time (e.g. for CI pre-release builds via -ldflags -X).
+var CurrentVersion = "1.8.1"
 
 type ReleaseAsset struct {
 	Name        string `json:"name"`
@@ -211,12 +214,55 @@ func IsNewerVersion(latest, current string) bool {
 		}
 	}
 	// If numeric parts match, a stable release is newer than a pre-release suffix.
-	lPre := strings.Contains(latest, "-")
-	cPre := strings.Contains(current, "-")
-	if !lPre && cPre {
+	lPre := ""
+	if idx := strings.Index(latest, "-"); idx != -1 {
+		lPre = strings.TrimSpace(latest[idx+1:])
+	}
+	cPre := ""
+	if idx := strings.Index(current, "-"); idx != -1 {
+		cPre = strings.TrimSpace(current[idx+1:])
+	}
+	if lPre == "" && cPre != "" {
 		return true
 	}
+	if lPre != "" && cPre == "" {
+		return false
+	}
+	if lPre != "" && cPre != "" {
+		return comparePrerelease(lPre, cPre) > 0
+	}
 	return false
+}
+
+func comparePrerelease(a, b string) int {
+	aParts := strings.Split(strings.ToLower(a), ".")
+	bParts := strings.Split(strings.ToLower(b), ".")
+	for i := 0; i < len(aParts) || i < len(bParts); i++ {
+		if i >= len(aParts) {
+			return -1
+		}
+		if i >= len(bParts) {
+			return 1
+		}
+		ai, aErr := strconv.Atoi(aParts[i])
+		bi, bErr := strconv.Atoi(bParts[i])
+		if aErr == nil && bErr == nil {
+			if ai != bi {
+				if ai > bi {
+					return 1
+				}
+				return -1
+			}
+			continue
+		}
+		if aParts[i] != bParts[i] {
+			if aParts[i] > bParts[i] {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
 }
 
 func parseVersion(v string) []int {
