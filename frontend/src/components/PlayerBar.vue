@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   Music,
   Maximize2,
@@ -122,6 +122,10 @@ const displayArtist = computed(() => {
 const displayCover = computed(() => {
   return s.value.track?.coverPath || player.currentQueueTrack?.coverPath || ''
 })
+const coverError = ref(false)
+watch(displayCover, () => {
+  coverError.value = false
+})
 
 const volumePercent = computed(() => {
   const v = s.value.volume ?? 0.8
@@ -172,11 +176,12 @@ async function handleShareTrack() {
         tabindex="0"
       >
         <img
-          v-if="displayCover"
+          v-if="displayCover && !coverError"
+          :key="displayCover"
           :src="'/api/cover?path=' + encodeURIComponent(displayCover)"
           class="track-cover-img"
           alt="Cover"
-          @error="($event.target as HTMLElement).style.display = 'none'"
+          @error="coverError = true"
         />
         <div v-else class="track-icon">
           <Music :size="19" :stroke-width="1.6" />

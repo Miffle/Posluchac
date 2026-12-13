@@ -2,6 +2,10 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import {
   GetDownloadDir,
+  GetDefaultDownloadDir,
+  ChooseDownloadDirDialog,
+  SetDownloadDirWithMigration,
+  ResetDownloadDir,
   OpenDownloadFolder,
   GetTorrentSpeedLimits,
   SetTorrentSpeedLimits,
@@ -40,6 +44,7 @@ export const useSettingsStore = defineStore('settings', () => {
   const savedLang = (localStorage.getItem('posluchac_lang') as Language) || 'ru'
   const language = ref<Language>(savedLang === 'en' ? 'en' : 'ru')
   const downloadDir = ref<string>('')
+  const defaultDownloadDir = ref<string>('')
   const downloadLimitKBps = ref<number>(0)
   const uploadLimitKBps = ref<number>(0)
   const libraryFolders = ref<LibraryFolder[]>([])
@@ -151,10 +156,36 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function loadDownloadDir() {
     try {
-      downloadDir.value = await GetDownloadDir()
+      const [cur, def] = await Promise.all([GetDownloadDir(), GetDefaultDownloadDir()])
+      downloadDir.value = cur
+      defaultDownloadDir.value = def
     } catch {
       // ignore
     }
+  }
+
+  async function pickDownloadDir(title: string = ''): Promise<string> {
+    return await ChooseDownloadDirDialog(title)
+  }
+
+  async function applyDownloadDir(dir: string, moveExisting: boolean): Promise<string> {
+    const updated = await SetDownloadDirWithMigration(dir, moveExisting)
+    downloadDir.value = updated
+    await loadLibraryFolders()
+    return updated
+  }
+
+  async function chooseDownloadDir(title: string = ''): Promise<string> {
+    const picked = await pickDownloadDir(title)
+    if (!picked) return ''
+    return await applyDownloadDir(picked, false)
+  }
+
+  async function resetDownloadDir(): Promise<string> {
+    const updated = await ResetDownloadDir()
+    downloadDir.value = updated
+    await loadLibraryFolders()
+    return updated
   }
 
   async function openFolder() {
@@ -196,9 +227,9 @@ export const useSettingsStore = defineStore('settings', () => {
     }
   }
 
-  async function addFolderDialog(): Promise<boolean> {
+  async function addFolderDialog(title: string = ''): Promise<boolean> {
     try {
-      const path = await ChooseLibraryFolderDialog()
+      const path = await ChooseLibraryFolderDialog(title)
       if (!path) return false
       await AddLibraryFolder(path)
       await loadLibraryFolders()
@@ -230,6 +261,7 @@ export const useSettingsStore = defineStore('settings', () => {
   return {
     language,
     downloadDir,
+    defaultDownloadDir,
     downloadLimitKBps,
     uploadLimitKBps,
     libraryFolders,
@@ -238,6 +270,10 @@ export const useSettingsStore = defineStore('settings', () => {
     autoStartEnabled,
     setLanguage,
     loadDownloadDir,
+    pickDownloadDir,
+    applyDownloadDir,
+    chooseDownloadDir,
+    resetDownloadDir,
     openFolder,
     loadSpeedLimits,
     setSpeedLimits,

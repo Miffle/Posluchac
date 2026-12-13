@@ -55,6 +55,7 @@ type Status struct {
 	PositionSec float64     `json:"positionSec"`
 	DurationSec float64     `json:"durationSec"`
 	Volume      float64     `json:"volume"` // 0.0 – 1.0
+	Loading     bool        `json:"loading,omitempty"`
 }
 
 // Player manages audio playback.
@@ -69,6 +70,7 @@ type Player struct {
 	volume          float64 // 0.0 – 1.0, mapped to beep volume
 	onTrackEnded    func()
 	loadGen         uint64
+	loading         bool
 	loadingInfoHash string
 	loadingReader   io.ReadSeekCloser
 }
@@ -143,6 +145,7 @@ func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, sta
 	p.stopLocked()
 	p.loadGen++
 	gen := p.loadGen
+	p.loading = true
 	p.loadingInfoHash = track.InfoHash
 	p.track = &track
 	p.mu.Unlock()
@@ -167,6 +170,7 @@ func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, sta
 		}
 		return nil
 	}
+	p.loading = false
 	p.loadingInfoHash = ""
 	if p.loadingReader == r {
 		p.loadingReader = nil
@@ -320,6 +324,7 @@ func (p *Player) SetVolume(v float64) {
 func (p *Player) Stop() {
 	p.mu.Lock()
 	p.loadGen++
+	p.loading = false
 	p.loadingInfoHash = ""
 	prevLoader := p.loadingReader
 	p.loadingReader = nil
@@ -337,9 +342,10 @@ func (p *Player) Status() Status {
 	defer p.mu.Unlock()
 
 	s := Status{
-		State:  p.state,
-		Track:  p.track,
-		Volume: p.volume,
+		State:   p.state,
+		Track:   p.track,
+		Volume:  p.volume,
+		Loading: p.loading,
 	}
 
 	if p.streamer != nil && p.format.SampleRate > 0 {

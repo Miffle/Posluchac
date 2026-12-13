@@ -233,15 +233,22 @@ func (l *DB) GetTrack(trackID int64) (*Track, error) {
 	return t, nil
 }
 
-// GetTrackByPath returns a track by its file path.
+// GetTrackByPath returns a track by its file path (exact match first, then case-insensitive fallback).
 func (l *DB) GetTrackByPath(filePath string) (*Track, error) {
-	row := l.db.QueryRow(`
+	cleaned := filepath.Clean(strings.TrimSpace(filePath))
+	const query = `
 		SELECT id, info_hash, file_path, file_name, title, artist, album,
 		       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
-		FROM tracks WHERE file_path = ?`, filePath)
+		FROM tracks WHERE `
+	row := l.db.QueryRow(query+`file_path = ?`, cleaned)
 	t := &Track{}
 	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
 		&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
+	if err == sql.ErrNoRows {
+		row = l.db.QueryRow(query+`LOWER(file_path) = LOWER(?) LIMIT 1`, cleaned)
+		err = row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
+			&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -474,21 +481,67 @@ func (l *DB) FindTrackByTitleArtist(title, artist string) (*Track, error) {
 	return t, nil
 }
 
+// SetDefaultFolder marks path as the sole default library folder (adding it if missing).
+// Previous default folders remain registered as non-default library folders so existing music stays indexed.
+func (l *DB) SetDefaultFolder(path string) error {
+	path = filepath.Clean(strings.TrimSpace(path))
+	if path == "" || path == "." {
+		return fmt.Errorf("empty folder path")
+	}
+	tx, err := l.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(`UPDATE library_folders SET is_default = 0 WHERE is_default != 0`); err != nil {
+		return err
+	}
+
+	var existingID int64
+	err = tx.QueryRow(`SELECT id FROM library_folders WHERE LOWER(path) = LOWER(?) LIMIT 1`, path).Scan(&existingID)
+	if err == nil {
+		if _, err := tx.Exec(`UPDATE library_folders SET path = ?, is_default = 1 WHERE id = ?`, path, existingID); err != nil {
+			return err
+		}
+	} else if err == sql.ErrNoRows {
+		if _, err := tx.Exec(`INSERT INTO library_folders (path, is_default) VALUES (?, 1)`, path); err != nil {
+			return err
+		}
+	} else {
+		return err
+	}
+	return tx.Commit()
+}
+
 // AddFolder adds a new library folder to scan.
+// If isDefault is true, it guarantees that only this folder remains marked as default.
 func (l *DB) AddFolder(path string, isDefault bool) (int64, error) {
 	path = filepath.Clean(strings.TrimSpace(path))
-	if path == "" {
+	if path == "" || path == "." {
 		return 0, fmt.Errorf("empty folder path")
 	}
-	defVal := 0
 	if isDefault {
-		defVal = 1
+		if err := l.SetDefaultFolder(path); err != nil {
+			return 0, err
+		}
+		var id int64
+		if err := l.db.QueryRow(`SELECT id FROM library_folders WHERE LOWER(path) = LOWER(?) LIMIT 1`, path).Scan(&id); err != nil {
+			return 0, err
+		}
+		return id, nil
 	}
-	res, err := l.db.Exec(`
-		INSERT INTO library_folders (path, is_default)
-		VALUES (?, ?)
-		ON CONFLICT(path) DO UPDATE SET is_default = CASE WHEN excluded.is_default = 1 THEN 1 ELSE library_folders.is_default END
-	`, path, defVal)
+
+	var existingID int64
+	err := l.db.QueryRow(`SELECT id FROM library_folders WHERE LOWER(path) = LOWER(?) LIMIT 1`, path).Scan(&existingID)
+	if err == nil {
+		return existingID, nil
+	}
+	if err != sql.ErrNoRows {
+		return 0, err
+	}
+
+	res, err := l.db.Exec(`INSERT INTO library_folders (path, is_default) VALUES (?, 0)`, path)
 	if err != nil {
 		return 0, err
 	}
@@ -558,6 +611,71 @@ func (l *DB) DeleteTracksInFolder(folderPath string) error {
 	`, prefix)
 	_, err := l.db.Exec(`DELETE FROM tracks WHERE file_path LIKE ? || '%'`, prefix)
 	return err
+}
+
+// MoveTracksDirectory rewrites stored file_path and cover_path prefixes from oldDir to newDir
+// inside a single transaction when migrating downloaded music between folders.
+func (l *DB) MoveTracksDirectory(oldDir, newDir string) error {
+	oldClean := filepath.Clean(strings.TrimSpace(oldDir))
+	newClean := filepath.Clean(strings.TrimSpace(newDir))
+	if oldClean == "" || newClean == "" || strings.EqualFold(oldClean, newClean) {
+		return nil
+	}
+
+	tx, err := l.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`SELECT id, file_path, cover_path FROM tracks`)
+	if err != nil {
+		return err
+	}
+	type trackUpdate struct {
+		id        int64
+		filePath  string
+		coverPath string
+	}
+	var updates []trackUpdate
+	sep := string(filepath.Separator)
+
+	replacePrefix := func(p string) (string, bool) {
+		if p == "" {
+			return p, false
+		}
+		clean := filepath.Clean(p)
+		if strings.EqualFold(clean, oldClean) {
+			return newClean, true
+		}
+		oldPrefix := oldClean + sep
+		if len(clean) > len(oldPrefix) && strings.EqualFold(clean[:len(oldPrefix)], oldPrefix) {
+			return filepath.Join(newClean, clean[len(oldPrefix):]), true
+		}
+		return p, false
+	}
+
+	for rows.Next() {
+		var id int64
+		var fp, cp string
+		if scanErr := rows.Scan(&id, &fp, &cp); scanErr != nil {
+			rows.Close()
+			return scanErr
+		}
+		newFP, okFP := replacePrefix(fp)
+		newCP, okCP := replacePrefix(cp)
+		if okFP || okCP {
+			updates = append(updates, trackUpdate{id: id, filePath: newFP, coverPath: newCP})
+		}
+	}
+	rows.Close()
+
+	for _, u := range updates {
+		if _, err := tx.Exec(`UPDATE tracks SET file_path = ?, cover_path = ? WHERE id = ?`, u.filePath, u.coverPath, u.id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Close closes the database connection.

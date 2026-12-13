@@ -19,8 +19,10 @@ import {
 import { useDownloadsStore } from '../store/downloads'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
+import { useSettingsStore } from '../store/settings'
 import { useI18n } from '../i18n'
-import { GetDownloadDir, OpenDownloadFolder, OpenFileInFolder } from '../../wailsjs/go/main/App'
+import { OpenDownloadFolder, OpenTorrentFolder, OpenFileInFolder } from '../../wailsjs/go/main/App'
+import { promptAndChangeDownloadDir } from '../utils/downloadDir'
 
 const props = defineProps<{
   active?: boolean
@@ -29,11 +31,12 @@ const props = defineProps<{
 const downloads = useDownloadsStore()
 const player = usePlayerStore()
 const dialog = useDialogStore()
+const settings = useSettingsStore()
 const { t } = useI18n()
-const downloadDir = ref('')
 
 watch(() => props.active, (isActive) => {
   if (isActive) {
+    settings.loadDownloadDir()
     downloads.refreshProgress()
   }
 })
@@ -50,30 +53,63 @@ const sortedDownloads = computed(() => {
   })
 })
 
-// Expanded: infoHash → show file list
-const expanded = ref<Record<string, boolean>>({})
-
 onMounted(async () => {
-  try {
-    downloadDir.value = await GetDownloadDir()
-  } catch {
-    /* ignore */
-  }
+  await settings.loadDownloadDir()
   await downloads.refreshProgress()
 })
 
+async function chooseDownloadFolder() {
+  try {
+    await promptAndChangeDownloadDir(settings, dialog, t)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
 async function openFolder() {
-  await OpenDownloadFolder()
+  try {
+    await OpenDownloadFolder()
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
+async function openTorrentFolder(infoHash: string) {
+  try {
+    await OpenTorrentFolder(infoHash)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
+async function playTorrentFile(infoHash: string, filePath: string) {
+  const files = downloads.files[infoHash] || []
+  const queue = files.map(f => ({
+    infoHash,
+    filePath: f.path,
+    fileName: f.name
+  }))
+  await player.play(infoHash, filePath, queue.length > 0 ? queue : undefined)
 }
 
 async function openFile(infoHash: string, path: string) {
-  await OpenFileInFolder(infoHash, path)
+  try {
+    await OpenFileInFolder(infoHash, path)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
 }
 
 async function toggleExpand(infoHash: string) {
-  expanded.value[infoHash] = !expanded.value[infoHash]
-  if (expanded.value[infoHash] && !downloads.files[infoHash]) {
-    await downloads.fetchFiles(infoHash)
+  const next = !downloads.expanded[infoHash]
+  downloads.setExpanded(infoHash, next)
+  if (next && !downloads.files[infoHash]) {
+    try {
+      await downloads.fetchFiles(infoHash)
+    } catch (e: any) {
+      downloads.setExpanded(infoHash, false)
+      dialog.toast(e?.message || String(e), 'error')
+    }
   }
 }
 
@@ -112,8 +148,28 @@ function stateLabel(state: string) {
     metadata: t('downloads.statusMetadata')
   }[state] ?? state
 }
+async function onPause(infoHash: string) {
+  try {
+    await downloads.pause(infoHash)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
+async function onResume(infoHash: string) {
+  try {
+    await downloads.resume(infoHash)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
+}
+
 async function onAddFile(infoHash: string, file: any) {
-  await downloads.addFile(infoHash, file.path)
+  try {
+    await downloads.addFile(infoHash, file.path)
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
 }
 
 async function onDeleteFile(infoHash: string, file: any) {
@@ -125,7 +181,11 @@ async function onDeleteFile(infoHash: string, file: any) {
     danger: true
   })
   if (ok) {
-    await downloads.removeFile(infoHash, file.path)
+    try {
+      await downloads.removeFile(infoHash, file.path)
+    } catch (e: any) {
+      dialog.toast(e?.message || String(e), 'error')
+    }
   }
 }
 
@@ -140,7 +200,11 @@ async function onDeleteTorrent(d: any) {
     cancelText: t('common.cancel')
   })
   if (!choice) return
-  await downloads.remove(d.infoHash, choice === 'with_files')
+  try {
+    await downloads.remove(d.infoHash, choice === 'with_files')
+  } catch (e: any) {
+    dialog.toast(e?.message || String(e), 'error')
+  }
 }
 </script>
 
@@ -149,10 +213,11 @@ async function onDeleteTorrent(d: any) {
     <div class="view-header">
       <div>
         <h1>{{ t('downloads.title') }}</h1>
-        <div class="dl-path-hint" v-if="downloadDir" :title="downloadDir">
+        <div class="dl-path-hint" v-if="settings.downloadDir" :title="settings.downloadDir">
           <Folder :size="12" :stroke-width="1.8" />
           <span>{{ t('downloads.saveFolder') }}</span>
-          <code>{{ downloadDir }}</code>
+          <code>{{ settings.downloadDir }}</code>
+          <button class="btn-inline-change" @click="chooseDownloadFolder">{{ t('downloads.changeFolder') }}</button>
         </div>
       </div>
       <button class="btn btn-ghost" @click="openFolder">
@@ -186,7 +251,7 @@ async function onDeleteTorrent(d: any) {
           <div class="download-actions">
             <button
               class="ctrl"
-              @click="downloads.pause(d.infoHash)"
+              @click="onPause(d.infoHash)"
               v-if="d.state === 'downloading' || d.state === 'seeding'"
               :title="d.state === 'seeding' ? t('downloads.stopSeeding') : t('downloads.pauseTorrent')"
             >
@@ -194,18 +259,18 @@ async function onDeleteTorrent(d: any) {
             </button>
             <button
               class="ctrl"
-              @click="downloads.resume(d.infoHash)"
+              @click="onResume(d.infoHash)"
               v-if="d.state === 'paused'"
               :title="d.percentDone >= 100 ? t('downloads.resumeSeeding') : t('downloads.resumeTorrent')"
             >
               <Play :size="14" :stroke-width="2" fill="currentColor" />
             </button>
-            <button class="ctrl ctrl-files" @click="toggleExpand(d.infoHash)" :title="expanded[d.infoHash] ? t('downloads.collapseFiles') : t('downloads.showFiles')">
+            <button class="ctrl ctrl-files" @click="toggleExpand(d.infoHash)" :title="downloads.expanded[d.infoHash] ? t('downloads.collapseFiles') : t('downloads.showFiles')">
               <FolderOpen :size="14" :stroke-width="1.8" />
-              <ChevronUp v-if="expanded[d.infoHash]" :size="12" :stroke-width="2" />
+              <ChevronUp v-if="downloads.expanded[d.infoHash]" :size="12" :stroke-width="2" />
               <ChevronDown v-else :size="12" :stroke-width="2" />
             </button>
-            <button class="ctrl" @click="openFolder" :title="t('downloads.showInFolder')">
+            <button class="ctrl" @click="openTorrentFolder(d.infoHash)" :title="t('downloads.showInFolder')">
               <Folder :size="14" :stroke-width="1.8" />
             </button>
             <button class="ctrl danger" @click="onDeleteTorrent(d)" :title="t('downloads.deleteBtn')">
@@ -219,12 +284,12 @@ async function onDeleteTorrent(d: any) {
             <div
               class="progress-fill"
               :style="{
-                width: d.state === 'metadata' ? '100%' : d.percentDone + '%',
+                width: d.state === 'metadata' ? '100%' : Math.min(100, Math.max(0, d.percentDone || 0)) + '%',
                 background: d.state === 'metadata' ? undefined : stateColor(d.state)
               }"
             ></div>
           </div>
-          <span class="pct">{{ d.state === 'metadata' ? '...' : d.percentDone.toFixed(1) + '%' }}</span>
+          <span class="pct">{{ d.state === 'metadata' ? '...' : (d.percentDone ?? 0).toFixed(1) + '%' }}</span>
         </div>
 
         <div class="download-meta">
@@ -242,7 +307,7 @@ async function onDeleteTorrent(d: any) {
             <Users :size="12" :stroke-width="1.8" /> {{ d.leechers ?? 0 }} {{ t('downloads.leechersCount') }}
           </span>
 
-          <span v-if="d.downloadSpeed > 0" class="speed-dl">
+          <span v-if="d.downloadSpeed > 0 || (d.state === 'downloading' && (d.downloadLimitKBps ?? 0) > 0)" class="speed-dl">
             <ArrowDown :size="12" :stroke-width="2" /> {{ formatBytes(d.downloadSpeed) }}/s
             <span v-if="(d.downloadLimitKBps ?? 0) > 0" class="speed-limit-badge">
               [{{ t('downloads.maxLimit') }} {{ formatLimit(d.downloadLimitKBps ?? 0) }}]
@@ -262,7 +327,7 @@ async function onDeleteTorrent(d: any) {
         </div>
 
         <!-- File list (expanded) with individual download/delete actions -->
-        <div class="file-list" v-if="expanded[d.infoHash]">
+        <div class="file-list" v-if="downloads.expanded[d.infoHash]">
           <div v-if="!downloads.files[d.infoHash]" class="loading">{{ t('downloads.loadingFiles') }}</div>
           <div
             v-for="f in downloads.files[d.infoHash]"
@@ -287,7 +352,7 @@ async function onDeleteTorrent(d: any) {
             <!-- Actions -->
             <div class="file-actions">
               <!-- Listen (streams or plays local file) -->
-              <button class="ctrl-mini" @click="player.play(d.infoHash, f.path)" :title="t('common.play')">
+              <button class="ctrl-mini" @click="playTorrentFile(d.infoHash, f.path)" :title="t('common.play')">
                 <Play :size="12" :stroke-width="2" fill="currentColor" />
               </button>
               
@@ -344,6 +409,7 @@ async function onDeleteTorrent(d: any) {
 .dl-path-hint {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
   color: var(--text2);
@@ -357,6 +423,20 @@ async function onDeleteTorrent(d: any) {
   border: 1px solid var(--border);
   padding: 2px 6px;
   border-radius: 4px;
+}
+.btn-inline-change {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  color: var(--text1);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.btn-inline-change:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .empty-state { text-align: center; padding: 64px 0; color: var(--text2); }

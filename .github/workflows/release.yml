@@ -8,10 +8,21 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      prerelease:
+        description: 'Publish as pre-release (skips Discord by default)'
+        type: boolean
+        required: false
+        default: true
       version:
-        description: 'Version tag to release (e.g. v1.0.1)'
+        description: 'Optional version tag override (e.g. v1.8.1-beta.1; empty = auto)'
+        type: string
         required: false
         default: ''
+      notify_discord:
+        description: 'Send Discord webhook announcement'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -23,6 +34,8 @@ jobs:
     outputs:
       should_release: ${{ steps.version_check.outputs.should_release }}
       tag: ${{ steps.version_check.outputs.tag }}
+      is_prerelease: ${{ steps.version_check.outputs.is_prerelease }}
+      notify_discord: ${{ steps.version_check.outputs.notify_discord }}
       release_url: ${{ steps.create_release.outputs.url }}
 
     steps:
@@ -30,39 +43,73 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Determine Version & Release State
         id: version_check
         shell: pwsh
         run: |
-          # 1. Triggered by Git Tag push (e.g. git push origin v1.0.1)
+          $updaterContent = Get-Content internal/updater/updater.go -Raw
+          $baseVer = "1.0.0"
+          if ($updaterContent -match 'CurrentVersion\s*=\s*"([^"]+)"') {
+            $baseVer = $matches[1].Trim().TrimStart("v")
+          }
+
+          # 1. Triggered by Git Tag push (e.g. git push origin v1.0.1 or v1.8.1-beta.1)
           if ($env:GITHUB_REF -like "refs/tags/v*") {
             $tag = $env:GITHUB_REF -replace "refs/tags/", ""
-            Write-Host "Triggered by tag: $tag"
+            $isPre = if ($tag -match "-") { "true" } else { "false" }
+            $notify = if ($isPre -eq "true") { "false" } else { "true" }
+            Write-Host "Triggered by tag: $tag (prerelease=$isPre notify_discord=$notify)"
             echo "tag=$tag" >> $env:GITHUB_OUTPUT
             echo "is_new_tag=false" >> $env:GITHUB_OUTPUT
+            echo "is_prerelease=$isPre" >> $env:GITHUB_OUTPUT
+            echo "notify_discord=$notify" >> $env:GITHUB_OUTPUT
             echo "should_release=true" >> $env:GITHUB_OUTPUT
             return
           }
 
-          # 2. Triggered manually via workflow_dispatch with custom version
-          if ("${{ github.event.inputs.version }}" -ne "") {
-            $tag = "${{ github.event.inputs.version }}"
-            if (-not $tag.StartsWith("v")) { $tag = "v" + $tag }
-            Write-Host "Manual trigger for version: $tag"
+          # 2. Triggered manually via workflow_dispatch from any branch
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+            $isPre = if ("${{ github.event.inputs.prerelease }}" -eq "false") { "false" } else { "true" }
+            $notify = if ("${{ github.event.inputs.notify_discord }}" -eq "true") { "true" } else { "false" }
+            $inputVer = "${{ github.event.inputs.version }}".Trim()
+
+            if ($inputVer -ne "") {
+              $tag = "v" + $inputVer.TrimStart("v")
+            } elseif ($isPre -eq "true") {
+              $baseTag = "v$baseVer"
+              $existingBetas = git tag -l "$baseTag-beta.*"
+              $maxNum = 0
+              foreach ($t in $existingBetas) {
+                if ($t -match '-beta\.(\d+)$') {
+                  $num = [int]$matches[1]
+                  if ($num -gt $maxNum) { $maxNum = $num }
+                }
+              }
+              $tag = "$baseTag-beta.$($maxNum + 1)"
+            } else {
+              $tag = "v$baseVer"
+            }
+
+            $tagExists = git tag -l $tag
+            if ($tagExists) {
+              Write-Host "Tag $tag already exists in repository. Skipping release creation."
+              echo "should_release=false" >> $env:GITHUB_OUTPUT
+              return
+            }
+
+            Write-Host "Manual dispatch trigger: tag=$tag prerelease=$isPre notify_discord=$notify"
             echo "tag=$tag" >> $env:GITHUB_OUTPUT
             echo "is_new_tag=true" >> $env:GITHUB_OUTPUT
+            echo "is_prerelease=$isPre" >> $env:GITHUB_OUTPUT
+            echo "notify_discord=$notify" >> $env:GITHUB_OUTPUT
             echo "should_release=true" >> $env:GITHUB_OUTPUT
             return
           }
 
-          # 3. Triggered by push/merge to main: extract version from internal/updater/updater.go
-          $updaterContent = Get-Content internal/updater/updater.go -Raw
-          $rawVer = "1.0.0"
-          if ($updaterContent -match 'CurrentVersion\s*=\s*"([^"]+)"') {
-            $rawVer = $matches[1]
-          }
-          $tag = "v" + $rawVer.TrimStart("v")
+          # 3. Triggered by push/PR merge to main: create full release & notify Discord
+          $tag = "v$baseVer"
           Write-Host "Detected app version in codebase: $tag"
 
           # Check if this tag is already released/tagged in git
@@ -71,9 +118,11 @@ jobs:
             Write-Host "Tag $tag already exists in repository. Skipping release creation."
             echo "should_release=false" >> $env:GITHUB_OUTPUT
           } else {
-            Write-Host "New version $tag detected! Proceeding with release."
+            Write-Host "New release version $tag detected! Proceeding with full release."
             echo "tag=$tag" >> $env:GITHUB_OUTPUT
             echo "is_new_tag=true" >> $env:GITHUB_OUTPUT
+            echo "is_prerelease=false" >> $env:GITHUB_OUTPUT
+            echo "notify_discord=true" >> $env:GITHUB_OUTPUT
             echo "should_release=true" >> $env:GITHUB_OUTPUT
           }
 
@@ -97,8 +146,20 @@ jobs:
         id: changelog
         shell: pwsh
         run: |
-          $tag     = "${{ steps.version_check.outputs.tag }}"
-          $prevTag = git describe --tags --abbrev=0 HEAD^ 2>$null
+          $tag   = "${{ steps.version_check.outputs.tag }}"
+          $isPre = "${{ steps.version_check.outputs.is_prerelease }}"
+          $prevTag = ""
+          if ($isPre -eq "true") {
+            $prevTag = git describe --tags --abbrev=0 HEAD^ 2>$null
+          } else {
+            $stableTags = git tag -l "v*" --merged HEAD --sort=-v:refname
+            foreach ($st in $stableTags) {
+              if ($st -ne $tag -and $st -match '^v\d+\.\d+\.\d+$') {
+                $prevTag = $st
+                break
+              }
+            }
+          }
           if (-not $prevTag) { $prevTag = "" }
 
           # Collect commits since previous tag (or all if first release)
@@ -133,7 +194,8 @@ jobs:
 
           # Build markdown body
           $nl = [System.Environment]::NewLine
-          $body = "## 🎵 Posluchac $tag$nl$nl"
+          $titleSuffix = if ($isPre -eq "true") { " (Pre-release)" } else { "" }
+          $body = "## 🎵 Posluchac $tag$titleSuffix$nl$nl"
           $body += "> Music player with torrent-based search, streaming preview, and library management.$nl$nl"
 
           if ($features.Count -gt 0) {
@@ -176,7 +238,7 @@ jobs:
           name: Posluchac ${{ steps.version_check.outputs.tag }}
           body_path: release_notes.md
           draft: false
-          prerelease: true
+          prerelease: ${{ steps.version_check.outputs.is_prerelease == 'true' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -218,7 +280,14 @@ jobs:
         run: npm run build
 
       - name: Build Application with Wails
-        run: wails build -s -platform windows/amd64 -tags disable_libutp
+        shell: pwsh
+        run: |
+          $cleanTag = "${{ needs.prepare-release.outputs.tag }}".TrimStart("v")
+          if ("${{ needs.prepare-release.outputs.is_prerelease }}" -eq "true") {
+            wails build -s -platform windows/amd64 -tags disable_libutp -ldflags "-X github.com/user/torrent-player/internal/updater.CurrentVersion=$cleanTag"
+          } else {
+            wails build -s -platform windows/amd64 -tags disable_libutp
+          }
 
       - name: Prepare Windows Release Assets
         shell: pwsh
@@ -383,7 +452,7 @@ jobs:
   discord:
     name: Discord Notification
     needs: [prepare-release, build-windows, build-android, build-ios]
-    if: always() && needs.prepare-release.outputs.should_release == 'true'
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && needs.prepare-release.outputs.should_release == 'true' && needs.prepare-release.outputs.notify_discord == 'true' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -399,6 +468,7 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_AVATAR: ${{ github.event.pull_request.user.avatar_url }}
           ACTOR: ${{ github.actor }}
+          COMMIT_SHA: ${{ github.sha }}
           REPO: ${{ github.repository }}
           REPO_OWNER: ${{ github.repository_owner }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -411,6 +481,19 @@ jobs:
           # Fallback release URL if not set
           if [ -z "$RELEASE_URL" ]; then
             RELEASE_URL="https://github.com/${REPO}/releases/tag/${VERSION}"
+          fi
+
+          # Enrich PR metadata on push-to-main merges when github.event.pull_request is absent
+          if [ -z "$PR_NUMBER" ] && [ -n "$COMMIT_SHA" ] && command -v gh >/dev/null 2>&1; then
+            PR_JSON=$(gh api "repos/${REPO}/commits/${COMMIT_SHA}/pulls" --jq '.[0] // empty' 2>/dev/null || true)
+            if [ -n "$PR_JSON" ]; then
+              PR_NUMBER=$(echo "$PR_JSON" | jq -r '.number // empty')
+              PR_TITLE=$(echo "$PR_JSON" | jq -r '.title // empty')
+              PR_BODY=$(echo "$PR_JSON" | jq -r '.body // empty')
+              PR_URL=$(echo "$PR_JSON" | jq -r '.html_url // empty')
+              PR_AUTHOR=$(echo "$PR_JSON" | jq -r '.user.login // empty')
+              PR_AVATAR=$(echo "$PR_JSON" | jq -r '.user.avatar_url // empty')
+            fi
           fi
 
           # Fetch release notes via GitHub CLI if PR_BODY is absent

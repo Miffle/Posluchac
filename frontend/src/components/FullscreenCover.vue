@@ -71,6 +71,10 @@ const coverUrl = computed(() => {
   }
   return ''
 })
+const coverError = ref(false)
+watch(coverUrl, () => {
+  coverError.value = false
+})
 
 const displayTitle = computed(() => {
   if (s.value.track?.title) return s.value.track.title
@@ -393,11 +397,12 @@ onUnmounted(() => {
         <div class="fs-visual-column">
           <div class="fs-cover-wrapper">
             <img
-              v-if="coverUrl"
+              v-if="coverUrl && !coverError"
+              :key="coverUrl"
               :src="coverUrl"
               class="fs-cover-img"
               alt="Album Cover"
-              @error="($event.target as HTMLElement).style.display = 'none'"
+              @error="coverError = true"
             />
             <div v-else class="fs-cover-placeholder">
               <Music :size="56" :stroke-width="1.3" class="fs-placeholder-icon" />

@@ -18,6 +18,7 @@ export interface PlayerStatus {
   positionSec: number
   durationSec: number
   volume: number
+  loading?: boolean
 }
 
 export type RepeatMode = 'off' | 'all' | 'one'
@@ -89,11 +90,27 @@ export const usePlayerStore = defineStore('player', () => {
     isCoverFullscreen.value = !isCoverFullscreen.value
   }
 
-  let pollInterval: ReturnType<typeof setInterval> | null = null
+  let pollTimer: ReturnType<typeof setTimeout> | null = null
+  let pollingActive = false
+  let isPollInFlight = false
+  let pendingImmediatePoll = false
   let lastState = 'stopped'
+  let statusEpoch = 0
+  let activeTransitionCount = 0
   let volumeInitialized = false
   let sessionRestored = false
   let sessionSaveTick = 0
+
+  async function withPlaybackTransition<T>(fn: () => Promise<T>): Promise<T> {
+    statusEpoch++
+    activeTransitionCount++
+    lastState = 'stopped'
+    try {
+      return await fn()
+    } finally {
+      activeTransitionCount = Math.max(0, activeTransitionCount - 1)
+    }
+  }
 
   const SESSION_STORAGE_KEY = 'posluchac_playback_session'
 
@@ -172,6 +189,101 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  function getPollIntervalMs(): number {
+    if (status.value.state === 'playing' || status.value.loading) return 250
+    if (status.value.state === 'paused') return 1000
+    return 2500
+  }
+
+  function scheduleNextPoll(delayMs?: number) {
+    if (!pollingActive) return
+    if (pollTimer) {
+      clearTimeout(pollTimer)
+      pollTimer = null
+    }
+    const delay = delayMs ?? getPollIntervalMs()
+    pollTimer = setTimeout(() => {
+      pollTimer = null
+      void pollOnce()
+    }, delay)
+  }
+
+  async function pollOnce() {
+    if (isPollInFlight) {
+      pendingImmediatePoll = true
+      return
+    }
+    isPollInFlight = true
+    try {
+      if (!volumeInitialized) {
+        await SetVolume(status.value.volume)
+        volumeInitialized = true
+      }
+
+      const epoch = statusEpoch
+      const s = (await GetStatus()) as PlayerStatus
+      if (epoch !== statusEpoch) {
+        return
+      }
+      if (!sessionRestored && s.state === 'stopped' && playlist.value.length === 0) {
+        await restorePlaybackSession()
+      }
+      if (epoch !== statusEpoch) {
+        return
+      }
+      const prev = lastState
+      lastState = s.state
+      const trackChanged = (s.track?.filePath !== status.value.track?.filePath) || (s.track?.infoHash !== status.value.track?.infoHash)
+      status.value = {
+        ...s,
+        track: s.track || status.value.track,
+        volume: typeof s.volume === 'number' ? s.volume : status.value.volume
+      }
+
+      if (trackChanged) {
+        checkIfCurrentSaved()
+        savePlaybackSession()
+      } else if (s.state === 'playing' || s.state === 'paused') {
+        sessionSaveTick++
+        if (sessionSaveTick >= 4) {
+          sessionSaveTick = 0
+          savePlaybackSession()
+        }
+      }
+
+      // Track finished naturally (was playing, now stopped, and not transitioning/loading)
+      if (!s.loading && activeTransitionCount === 0 && !trackChanged && prev === 'playing' && s.state === 'stopped') {
+        handleTrackEnded()
+      }
+    } catch { /* ignore */ }
+    finally {
+      isPollInFlight = false
+      if (pollingActive) {
+        if (pendingImmediatePoll) {
+          pendingImmediatePoll = false
+          scheduleNextPoll(0)
+        } else {
+          scheduleNextPoll()
+        }
+      } else {
+        pendingImmediatePoll = false
+      }
+    }
+  }
+
+  function triggerPoll() {
+    if (!pollingActive) return
+    if (isPollInFlight) {
+      pendingImmediatePoll = true
+      return
+    }
+    if (pollTimer) {
+      clearTimeout(pollTimer)
+      pollTimer = null
+    }
+    void pollOnce()
+  }
+
   let eventsRegistered = false
   function startPolling() {
     if (!eventsRegistered) {
@@ -204,53 +316,21 @@ export const usePlayerStore = defineStore('player', () => {
       })
     }
 
-    pollInterval = setInterval(async () => {
-      try {
-        if (!volumeInitialized) {
-          await SetVolume(status.value.volume)
-          volumeInitialized = true
-        }
-
-        const s = (await GetStatus()) as PlayerStatus
-        if (!sessionRestored && s.state === 'stopped' && playlist.value.length === 0) {
-          await restorePlaybackSession()
-        }
-        const prev = lastState
-        lastState = s.state
-        const trackChanged = (s.track?.filePath !== status.value.track?.filePath) || (s.track?.infoHash !== status.value.track?.infoHash)
-        status.value = {
-          ...s,
-          track: s.track || status.value.track,
-          volume: typeof s.volume === 'number' ? s.volume : status.value.volume
-        }
-
-        if (trackChanged) {
-          checkIfCurrentSaved()
-          savePlaybackSession()
-        } else if (s.state === 'playing' || s.state === 'paused') {
-          sessionSaveTick++
-          if (sessionSaveTick >= 4) {
-            sessionSaveTick = 0
-            savePlaybackSession()
-          }
-        }
-
-        // Track finished naturally (was playing, now stopped)
-        if (prev === 'playing' && s.state === 'stopped') {
-          handleTrackEnded()
-        }
-      } catch { /* ignore */ }
-    }, 500)
+    stopPolling()
+    pollingActive = true
+    void pollOnce()
   }
 
   let isHandlingEnd = false
   async function handleTrackEnded() {
-    if (isHandlingEnd) return
+    if (isHandlingEnd || activeTransitionCount > 0 || status.value.loading) return
     isHandlingEnd = true
     try {
       if (repeatMode.value === 'one' && status.value.track) {
         // Repeat same song
-        await PlayTrack(status.value.track.infoHash, status.value.track.filePath)
+        const target = status.value.track
+        await withPlaybackTransition(() => PlayTrack(target.infoHash, target.filePath))
+        triggerPoll()
       } else if (repeatMode.value === 'all') {
         // Repeat entire playlist (shuffled or sequential)
         await playNext()
@@ -276,10 +356,20 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function stopPolling() {
-    if (pollInterval) clearInterval(pollInterval)
+    pollingActive = false
+    pendingImmediatePoll = false
+    if (pollTimer) {
+      clearTimeout(pollTimer)
+      pollTimer = null
+    }
   }
 
-  async function play(infoHash: string, filePath: string, queue?: QueueTrack[]) {
+  async function play(
+    infoHash: string,
+    filePath: string,
+    queue?: QueueTrack[],
+    options?: { throwOnError?: boolean }
+  ) {
     if (queue && queue.length > 0) {
       playlist.value = queue
       const idx = queue.findIndex(t => t.filePath === filePath || (t.infoHash === infoHash && t.fileName === filePath))
@@ -302,15 +392,20 @@ export const usePlayerStore = defineStore('player', () => {
       }
     }
     try {
-      await PlayTrack(infoHash, filePath)
+      await withPlaybackTransition(() => PlayTrack(infoHash, filePath))
+      triggerPoll()
     } catch (err: any) {
       const msg = err?.message || String(err)
       console.warn('PlayTrack error:', msg)
+      status.value.state = 'stopped'
+      triggerPoll()
+      if (options?.throwOnError) {
+        throw err
+      }
       try {
         const dialog = useDialogStore()
         dialog.toast(msg, 'warning')
       } catch { /* ignore */ }
-      status.value.state = 'stopped'
     }
   }
 
@@ -323,7 +418,8 @@ export const usePlayerStore = defineStore('player', () => {
       }
       currentIndex.value = 0
       const track = playlist.value[0]
-      await PlayTrack(track.infoHash, track.filePath)
+      await withPlaybackTransition(() => PlayTrack(track.infoHash, track.filePath))
+      triggerPoll()
       return
     }
 
@@ -364,7 +460,8 @@ export const usePlayerStore = defineStore('player', () => {
 
     currentIndex.value = nextIdx
     const nextTrack = playlist.value[nextIdx]
-    await PlayTrack(nextTrack.infoHash, nextTrack.filePath)
+    await withPlaybackTransition(() => PlayTrack(nextTrack.infoHash, nextTrack.filePath))
+    triggerPoll()
   }
 
   async function playPrev() {
@@ -372,7 +469,8 @@ export const usePlayerStore = defineStore('player', () => {
     if (playlist.value.length === 1) {
       currentIndex.value = 0
       const track = playlist.value[0]
-      await PlayTrack(track.infoHash, track.filePath)
+      await withPlaybackTransition(() => PlayTrack(track.infoHash, track.filePath))
+      triggerPoll()
       return
     }
 
@@ -394,7 +492,8 @@ export const usePlayerStore = defineStore('player', () => {
 
     currentIndex.value = prevIdx
     const prevTrack = playlist.value[prevIdx]
-    await PlayTrack(prevTrack.infoHash, prevTrack.filePath)
+    await withPlaybackTransition(() => PlayTrack(prevTrack.infoHash, prevTrack.filePath))
+    triggerPoll()
   }
 
   async function togglePause() {
@@ -413,12 +512,14 @@ export const usePlayerStore = defineStore('player', () => {
       return
     }
     await Pause()
+    triggerPoll()
   }
 
   async function stop() {
-    await Stop()
+    await withPlaybackTransition(() => Stop())
     status.value.state = 'stopped'
     status.value.positionSec = 0
+    triggerPoll()
   }
 
   async function seek(seconds: number) {
@@ -427,10 +528,12 @@ export const usePlayerStore = defineStore('player', () => {
       if (track) {
         await play(track.infoHash, track.filePath)
         await SeekTo(seconds)
+        triggerPoll()
         return
       }
     }
     await SeekTo(seconds)
+    triggerPoll()
   }
 
   async function setVolume(v: number) {
@@ -546,7 +649,8 @@ export const usePlayerStore = defineStore('player', () => {
     }
     currentIndex.value = playlistIndex
     try {
-      await PlayTrack(target.infoHash, target.filePath)
+      await withPlaybackTransition(() => PlayTrack(target.infoHash, target.filePath))
+      triggerPoll()
     } catch (err: any) {
       console.warn('jumpToQueueIndex error:', err)
     }
@@ -630,8 +734,6 @@ export const usePlayerStore = defineStore('player', () => {
     isCurrentSaved,
     isSavingTrack,
     checkIfCurrentSaved,
-
-
     saveCurrentTrack,
     shareCurrentTrack
   }

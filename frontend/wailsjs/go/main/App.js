@@ -54,8 +54,12 @@ export function CheckForUpdates() {
   return window['go']['main']['App']['CheckForUpdates']();
 }
 
-export function ChooseLibraryFolderDialog() {
-  return window['go']['main']['App']['ChooseLibraryFolderDialog']();
+export function ChooseDownloadDirDialog(arg1) {
+  return window['go']['main']['App']['ChooseDownloadDirDialog'](arg1);
+}
+
+export function ChooseLibraryFolderDialog(arg1) {
+  return window['go']['main']['App']['ChooseLibraryFolderDialog'](arg1);
 }
 
 export function ClearLogs() {
@@ -124,6 +128,10 @@ export function GetCacheStats() {
 
 export function GetCover(arg1) {
   return window['go']['main']['App']['GetCover'](arg1);
+}
+
+export function GetDefaultDownloadDir() {
+  return window['go']['main']['App']['GetDefaultDownloadDir']();
 }
 
 export function GetDiscordRPCEnabled() {
@@ -246,6 +254,10 @@ export function OpenLogsFolder() {
   return window['go']['main']['App']['OpenLogsFolder']();
 }
 
+export function OpenTorrentFolder(arg1) {
+  return window['go']['main']['App']['OpenTorrentFolder'](arg1);
+}
+
 export function Pause() {
   return window['go']['main']['App']['Pause']();
 }
@@ -276,6 +288,10 @@ export function RemoveTorrent(arg1, arg2) {
 
 export function RemoveTorrentFileFromDownload(arg1, arg2) {
   return window['go']['main']['App']['RemoveTorrentFileFromDownload'](arg1, arg2);
+}
+
+export function ResetDownloadDir() {
+  return window['go']['main']['App']['ResetDownloadDir']();
 }
 
 export function RestoreTrack(arg1, arg2, arg3) {
@@ -332,6 +348,14 @@ export function SetDevMode(arg1) {
 
 export function SetDiscordRPCEnabled(arg1) {
   return window['go']['main']['App']['SetDiscordRPCEnabled'](arg1);
+}
+
+export function SetDownloadDir(arg1) {
+  return window['go']['main']['App']['SetDownloadDir'](arg1);
+}
+
+export function SetDownloadDirWithMigration(arg1, arg2) {
+  return window['go']['main']['App']['SetDownloadDirWithMigration'](arg1, arg2);
 }
 
 export function SetInitialDeepLink(arg1) {

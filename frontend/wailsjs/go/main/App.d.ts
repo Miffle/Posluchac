@@ -37,7 +37,9 @@ export function CancelPendingTorrent(arg1:string):Promise<void>;
 
 export function CheckForUpdates():Promise<updater.UpdateInfo>;
 
-export function ChooseLibraryFolderDialog():Promise<string>;
+export function ChooseDownloadDirDialog(arg1:string):Promise<string>;
+
+export function ChooseLibraryFolderDialog(arg1:string):Promise<string>;
 
 export function ClearLogs():Promise<void>;
 
@@ -72,6 +74,8 @@ export function GetBetaUpdatesEnabled():Promise<boolean>;
 export function GetCacheStats():Promise<torrent.CacheStats>;
 
 export function GetCover(arg1:string):Promise<string>;
+
+export function GetDefaultDownloadDir():Promise<string>;
 
 export function GetDiscordRPCEnabled():Promise<boolean>;
 
@@ -133,6 +137,8 @@ export function OpenFileInFolder(arg1:string,arg2:string):Promise<void>;
 
 export function OpenLogsFolder():Promise<void>;
 
+export function OpenTorrentFolder(arg1:string):Promise<void>;
+
 export function Pause():Promise<void>;
 
 export function PauseTorrent(arg1:string):Promise<void>;
@@ -148,6 +154,8 @@ export function RemoveLibraryFolder(arg1:number,arg2:boolean):Promise<void>;
 export function RemoveTorrent(arg1:string,arg2:boolean):Promise<void>;
 
 export function RemoveTorrentFileFromDownload(arg1:string,arg2:string):Promise<void>;
+
+export function ResetDownloadDir():Promise<string>;
 
 export function RestoreTrack(arg1:string,arg2:string,arg3:number):Promise<void>;
 
@@ -176,6 +184,10 @@ export function SetCacheLimitMB(arg1:number):Promise<void>;
 export function SetDevMode(arg1:boolean):Promise<void>;
 
 export function SetDiscordRPCEnabled(arg1:boolean):Promise<void>;
+
+export function SetDownloadDir(arg1:string):Promise<string>;
+
+export function SetDownloadDirWithMigration(arg1:string,arg2:boolean):Promise<string>;
 
 export function SetInitialDeepLink(arg1:string):Promise<void>;
 
