@@ -194,7 +194,7 @@ async function handleToggleBetaUpdates(enabled: boolean) {
               <span>{{ t('settings.openFolder') }}</span>
             </button>
             <button
-              v-if="settings.defaultDownloadDir && settings.downloadDir && settings.downloadDir !== settings.defaultDownloadDir"
+              v-if="settings.defaultDownloadDir && settings.downloadDir && settings.downloadDir.toLowerCase() !== settings.defaultDownloadDir.toLowerCase()"
               class="secondary-btn"
               @click="handleResetDownloadDir"
             >

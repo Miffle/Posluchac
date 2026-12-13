@@ -67,6 +67,17 @@ interface ArtistGroup {
 type Tab = 'all' | 'artists' | 'favourites'
 const tab = ref<Tab>('all')
 const tracks = ref<Track[]>([])
+const brokenCovers = ref<Record<string, boolean>>({})
+
+function hasValidCover(path?: string): boolean {
+  return !!path && !brokenCovers.value[path]
+}
+
+function markCoverBroken(path?: string) {
+  if (path) {
+    brokenCovers.value[path] = true
+  }
+}
 const query = ref('')
 const artistFilter = ref('')
 const selectedArtistName = ref('')
@@ -429,11 +440,12 @@ watch(filteredArtists, (newArtists) => {
           >
             <div class="artist-avatar">
               <img
-                v-if="a.coverPath"
-                :src="'/api/cover?path=' + encodeURIComponent(a.coverPath)"
+                v-if="hasValidCover(a.coverPath)"
+                :key="a.coverPath"
+                :src="'/api/cover?path=' + encodeURIComponent(a.coverPath!)"
                 class="artist-avatar-img"
                 alt="Avatar"
-                @error="($event.target as HTMLElement).style.display = 'none'"
+                @error="markCoverBroken(a.coverPath)"
               />
               <User v-else :size="16" :stroke-width="1.6" class="artist-avatar-placeholder" />
             </div>
@@ -451,10 +463,12 @@ watch(filteredArtists, (newArtists) => {
         <div class="artist-hero">
           <div class="artist-hero-cover">
             <img
-              v-if="selectedArtist.coverPath"
-              :src="'/api/cover?path=' + encodeURIComponent(selectedArtist.coverPath)"
+              v-if="hasValidCover(selectedArtist.coverPath)"
+              :key="selectedArtist.coverPath"
+              :src="'/api/cover?path=' + encodeURIComponent(selectedArtist.coverPath!)"
               class="hero-img"
               alt="Artist"
+              @error="markCoverBroken(selectedArtist.coverPath)"
             />
             <User v-else :size="36" :stroke-width="1.4" class="hero-placeholder" />
           </div>
@@ -487,11 +501,12 @@ watch(filteredArtists, (newArtists) => {
             <div class="album-header">
               <div class="album-cover-box">
                 <img
-                  v-if="album.coverPath"
-                  :src="'/api/cover?path=' + encodeURIComponent(album.coverPath)"
+                  v-if="hasValidCover(album.coverPath)"
+                  :key="album.coverPath"
+                  :src="'/api/cover?path=' + encodeURIComponent(album.coverPath!)"
                   class="album-cover-img"
                   alt="Album"
-                  @error="($event.target as HTMLElement).style.display = 'none'"
+                  @error="markCoverBroken(album.coverPath)"
                 />
                 <Disc3 v-else :size="20" :stroke-width="1.6" class="album-cover-placeholder" />
               </div>
@@ -596,11 +611,12 @@ watch(filteredArtists, (newArtists) => {
           </button>
           <div class="track-cover-thumb-box">
             <img
-              v-if="track.coverPath"
-              :src="'/api/cover?path=' + encodeURIComponent(track.coverPath)"
+              v-if="hasValidCover(track.coverPath)"
+              :key="track.coverPath"
+              :src="'/api/cover?path=' + encodeURIComponent(track.coverPath!)"
               class="track-cover-thumb"
               alt="Cover"
-              @error="($event.target as HTMLElement).style.display = 'none'"
+              @error="markCoverBroken(track.coverPath)"
             />
             <Music v-else :size="15" :stroke-width="1.6" class="track-cover-placeholder" />
           </div>

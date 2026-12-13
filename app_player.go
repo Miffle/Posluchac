@@ -42,13 +42,15 @@ func (a *App) openAndLoadTrack(infoHash, filePath string, paused bool, positionS
 	var r io.ReadSeekCloser
 	var err error
 
-	// Check if this file already exists locally on disk in Music/TorrentPlayer
-	diskPath := filePath
+	// Check if this file already exists locally on disk in downloadDir
+	diskPath := filepath.Clean(filePath)
 	if !filepath.IsAbs(diskPath) {
-		diskPath = filepath.Join(a.GetDownloadDir(), filePath)
+		diskPath = filepath.Join(a.GetDownloadDir(), filepath.FromSlash(filePath))
 	}
 
+	diskExists := false
 	if fi, statErr := os.Stat(diskPath); statErr == nil && !fi.IsDir() && fi.Size() > 0 {
+		diskExists = true
 		f, openErr := os.Open(diskPath)
 		if openErr == nil {
 			r = f
@@ -73,20 +75,33 @@ func (a *App) openAndLoadTrack(infoHash, filePath string, paused bool, positionS
 
 	coverPath := ""
 	var title, artist, album string
+	var libTrack *library.Track
 	if a.library != nil {
 		if t, err := a.library.GetTrackByPath(diskPath); err == nil && t != nil {
-			coverPath = t.CoverPath
-			title = t.Title
-			artist = t.Artist
-			album = t.Album
+			libTrack = t
 		} else if t, err := a.library.GetTrackByPath(filePath); err == nil && t != nil {
-			coverPath = t.CoverPath
-			title = t.Title
-			artist = t.Artist
-			album = t.Album
+			libTrack = t
+		}
+		if libTrack != nil {
+			coverPath = libTrack.CoverPath
+			title = libTrack.Title
+			artist = libTrack.Artist
+			album = libTrack.Album
 		}
 	}
-	if (title == "" || artist == "") && diskPath != "" {
+
+	// Verify cached cover path still exists on disk so the UI never caches a 404 image.
+	if coverPath != "" {
+		if fi, statErr := os.Stat(coverPath); statErr != nil || fi.IsDir() {
+			coverPath = ""
+		}
+	}
+
+	if coverPath == "" && diskExists {
+		coverPath = findCoverInDir(filepath.Dir(diskPath))
+	}
+
+	if diskExists && (title == "" || artist == "" || coverPath == "") {
 		if tags, err := metadata.ReadFile(diskPath); err == nil && tags != nil {
 			if title == "" {
 				title = tags.Title
@@ -96,6 +111,11 @@ func (a *App) openAndLoadTrack(infoHash, filePath string, paused bool, positionS
 			}
 			if album == "" {
 				album = tags.Album
+			}
+			if coverPath == "" && len(tags.CoverData) > 0 {
+				if saved, saveErr := metadata.SaveCover(tags, diskPath); saveErr == nil && saved != "" {
+					coverPath = saved
+				}
 			}
 		}
 	}
@@ -114,8 +134,8 @@ func (a *App) openAndLoadTrack(infoHash, filePath string, paused bool, positionS
 		}
 	}
 
-	if coverPath == "" {
-		coverPath = findCoverInDir(filepath.Dir(diskPath))
+	if coverPath != "" && libTrack != nil && libTrack.CoverPath != coverPath && a.library != nil {
+		_ = a.library.UpdateTrackCover(libTrack.ID, coverPath)
 	}
 
 	track := audio.TrackInfo{

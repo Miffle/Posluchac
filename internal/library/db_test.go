@@ -2,6 +2,7 @@ package library
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -98,6 +99,32 @@ func TestSetDefaultFolder(t *testing.T) {
 
 	if err := db.SetDefaultFolder("   "); err == nil {
 		t.Errorf("expected error for empty folder path")
+	}
+
+	// Legacy/direct AddFolder(..., true) and case-variant paths must keep exactly one default folder.
+	dirC := filepath.Join(tmpDir, "MusicC")
+	if _, err := db.AddFolder(dirC, true); err != nil {
+		t.Fatalf("AddFolder(dirC, true): %v", err)
+	}
+	if _, err := db.AddFolder(strings.ToLower(dirC), false); err != nil {
+		t.Fatalf("AddFolder(lower dirC, false): %v", err)
+	}
+	folders, err = db.ListFolders()
+	if err != nil {
+		t.Fatalf("ListFolders after AddFolder: %v", err)
+	}
+	defaultCount = 0
+	for _, f := range folders {
+		if f.IsDefault {
+			defaultCount++
+			defaultPath = f.Path
+		}
+	}
+	if defaultCount != 1 || !strings.EqualFold(defaultPath, filepath.Clean(dirC)) {
+		t.Fatalf("expected sole default folder %q after AddFolder, got count=%d path=%q", dirC, defaultCount, defaultPath)
+	}
+	if len(folders) != 3 {
+		t.Fatalf("expected 3 unique folders (case-insensitive dedup), got %d", len(folders))
 	}
 }
 

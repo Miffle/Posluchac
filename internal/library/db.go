@@ -233,15 +233,22 @@ func (l *DB) GetTrack(trackID int64) (*Track, error) {
 	return t, nil
 }
 
-// GetTrackByPath returns a track by its file path.
+// GetTrackByPath returns a track by its file path (exact match first, then case-insensitive fallback).
 func (l *DB) GetTrackByPath(filePath string) (*Track, error) {
-	row := l.db.QueryRow(`
+	cleaned := filepath.Clean(strings.TrimSpace(filePath))
+	const query = `
 		SELECT id, info_hash, file_path, file_name, title, artist, album,
 		       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
-		FROM tracks WHERE file_path = ?`, filePath)
+		FROM tracks WHERE `
+	row := l.db.QueryRow(query+`file_path = ?`, cleaned)
 	t := &Track{}
 	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
 		&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
+	if err == sql.ErrNoRows {
+		row = l.db.QueryRow(query+`LOWER(file_path) = LOWER(?) LIMIT 1`, cleaned)
+		err = row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
+			&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -490,31 +497,51 @@ func (l *DB) SetDefaultFolder(path string) error {
 	if _, err := tx.Exec(`UPDATE library_folders SET is_default = 0 WHERE is_default != 0`); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`
-		INSERT INTO library_folders (path, is_default)
-		VALUES (?, 1)
-		ON CONFLICT(path) DO UPDATE SET is_default = 1
-	`, path); err != nil {
+
+	var existingID int64
+	err = tx.QueryRow(`SELECT id FROM library_folders WHERE LOWER(path) = LOWER(?) LIMIT 1`, path).Scan(&existingID)
+	if err == nil {
+		if _, err := tx.Exec(`UPDATE library_folders SET path = ?, is_default = 1 WHERE id = ?`, path, existingID); err != nil {
+			return err
+		}
+	} else if err == sql.ErrNoRows {
+		if _, err := tx.Exec(`INSERT INTO library_folders (path, is_default) VALUES (?, 1)`, path); err != nil {
+			return err
+		}
+	} else {
 		return err
 	}
 	return tx.Commit()
 }
 
 // AddFolder adds a new library folder to scan.
+// If isDefault is true, it guarantees that only this folder remains marked as default.
 func (l *DB) AddFolder(path string, isDefault bool) (int64, error) {
 	path = filepath.Clean(strings.TrimSpace(path))
-	if path == "" {
+	if path == "" || path == "." {
 		return 0, fmt.Errorf("empty folder path")
 	}
-	defVal := 0
 	if isDefault {
-		defVal = 1
+		if err := l.SetDefaultFolder(path); err != nil {
+			return 0, err
+		}
+		var id int64
+		if err := l.db.QueryRow(`SELECT id FROM library_folders WHERE LOWER(path) = LOWER(?) LIMIT 1`, path).Scan(&id); err != nil {
+			return 0, err
+		}
+		return id, nil
 	}
-	res, err := l.db.Exec(`
-		INSERT INTO library_folders (path, is_default)
-		VALUES (?, ?)
-		ON CONFLICT(path) DO UPDATE SET is_default = CASE WHEN excluded.is_default = 1 THEN 1 ELSE library_folders.is_default END
-	`, path, defVal)
+
+	var existingID int64
+	err := l.db.QueryRow(`SELECT id FROM library_folders WHERE LOWER(path) = LOWER(?) LIMIT 1`, path).Scan(&existingID)
+	if err == nil {
+		return existingID, nil
+	}
+	if err != sql.ErrNoRows {
+		return 0, err
+	}
+
+	res, err := l.db.Exec(`INSERT INTO library_folders (path, is_default) VALUES (?, 0)`, path)
 	if err != nil {
 		return 0, err
 	}
