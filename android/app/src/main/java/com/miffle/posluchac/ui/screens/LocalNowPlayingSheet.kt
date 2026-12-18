@@ -1,7 +1,9 @@
 package com.miffle.posluchac.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -27,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -47,6 +52,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +67,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -71,19 +81,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
-import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
+import com.miffle.posluchac.ui.EnStrings
 import com.miffle.posluchac.ui.Haptics
 import com.miffle.posluchac.ui.LocalStrings
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.theme.AccentAmber
+import com.miffle.posluchac.ui.theme.AccentAmberBorder
+import com.miffle.posluchac.ui.theme.AccentAmberSoft
 import com.miffle.posluchac.ui.theme.AccentText
 import com.miffle.posluchac.ui.theme.BgPrimary
+import com.miffle.posluchac.ui.theme.BgSecondary
+import com.miffle.posluchac.ui.theme.BorderStrong
+import com.miffle.posluchac.ui.theme.BorderSubtle
 import com.miffle.posluchac.ui.theme.DangerRed
 import com.miffle.posluchac.ui.theme.SurfaceCard
+import com.miffle.posluchac.ui.theme.SurfaceElevated
 import com.miffle.posluchac.ui.theme.TextMuted
 import com.miffle.posluchac.ui.theme.TextPrimary
 import com.miffle.posluchac.ui.theme.TextSecondary
@@ -152,11 +169,23 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
         }
     }
 
+    val coverLabel = if (s === EnStrings) "Cover" else "Обложка"
+    val ambientBrush = remember {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color(0xFF2B2118),
+                0.38f to Color(0xFF1B1713),
+                0.78f to BgPrimary,
+                1.0f to BgPrimary
+            )
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .offset { IntOffset(0, dragOffsetY.roundToInt()) }
-            .background(BgPrimary)
+            .background(ambientBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
             .pointerInput(Unit) {
@@ -174,28 +203,85 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                     }
                 )
             }
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 22.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Top header
-        Row(
+        // Pull handle + Top header
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconButton(onClick = { vm.closeFullPlayer() }) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = s.collapseDesc, tint = TextPrimary, modifier = Modifier.size(30.dp))
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp, bottom = 6.dp)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(BorderStrong)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { vm.closeFullPlayer() }) {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = s.collapseDesc,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Text(
+                    text = s.nowPlaying.uppercase(),
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.2.sp
+                )
+                IconButton(onClick = {
+                    Haptics.favourite(context, !isFav)
+                    vm.toggleFavourite(track.id)
+                }) {
+                    Icon(
+                        imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = s.favouritesDesc,
+                        tint = if (isFav) DangerRed else TextSecondary
+                    )
+                }
             }
-            Text(s.nowPlaying, color = TextSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = {
-                Haptics.favourite(context, !isFav)
-                vm.toggleFavourite(track.id)
-            }) {
-                Icon(
-                    imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = s.favouritesDesc,
-                    tint = if (isFav) DangerRed else TextSecondary
+        }
+
+        // Sleek segmented pill switcher: Cover / Lyrics / Queue
+        Surface(
+            shape = CircleShape,
+            color = BgSecondary.copy(alpha = 0.8f),
+            border = BorderStroke(1.dp, BorderSubtle),
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlayerModePill(
+                    label = coverLabel,
+                    icon = Icons.Default.Album,
+                    selected = !showLyrics && !showQueueSheet,
+                    onClick = { showLyrics = false }
+                )
+                PlayerModePill(
+                    label = s.lyricsDesc,
+                    icon = Icons.Default.Lyrics,
+                    selected = showLyrics && !showQueueSheet,
+                    onClick = { showLyrics = true }
+                )
+                PlayerModePill(
+                    label = s.queueDesc,
+                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                    selected = showQueueSheet,
+                    onClick = { showQueueSheet = true }
                 )
             }
         }
@@ -205,81 +291,125 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(vertical = 14.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(SurfaceCard),
+                .padding(vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             if (!showLyrics) {
-                var coverFailed by remember(track.coverPath) { mutableStateOf(false) }
-                if (track.coverPath.isNotBlank() && !coverFailed) {
-                    AsyncImage(
-                        model = File(track.coverPath),
-                        contentDescription = "Cover",
-                        contentScale = ContentScale.Crop,
-                        onError = { coverFailed = true },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = TextMuted, modifier = Modifier.size(88.dp))
-                }
-            } else {
-                when {
-                    isLoadingLyrics -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CircularProgressIndicator(color = AccentAmber, modifier = Modifier.size(28.dp))
-                            Text(s.lyricsSearching, color = TextSecondary, fontSize = 13.sp)
-                        }
-                    }
-                    lrcLines.isNotEmpty() -> {
-                        LazyColumn(
-                            state = lrcListState,
+                val artShape = RoundedCornerShape(20.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .shadow(
+                            elevation = 24.dp,
+                            shape = artShape,
+                            ambientColor = Color.Black.copy(alpha = 0.7f),
+                            spotColor = Color(0xFF000000).copy(alpha = 0.75f)
+                        )
+                        .clip(artShape)
+                        .background(SurfaceCard)
+                        .border(1.dp, BorderSubtle, artShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    var coverFailed by remember(track.coverPath) { mutableStateOf(false) }
+                    if (track.coverPath.isNotBlank() && !coverFailed) {
+                        AsyncImage(
+                            model = File(track.coverPath),
+                            contentDescription = "Cover",
+                            contentScale = ContentScale.Crop,
+                            onError = { coverFailed = true },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 16.dp, vertical = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(SurfaceElevated, SurfaceCard, BgSecondary)
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
                         ) {
-                            itemsIndexed(lrcLines) { idx, line ->
-                                val isActive = idx == activeLineIdx
-                                Text(
-                                    text = line.text,
-                                    color = if (isActive) AccentAmber else TextSecondary.copy(alpha = 0.65f),
-                                    fontSize = if (isActive) 19.sp else 15.sp,
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                                    textAlign = TextAlign.Center,
-                                    lineHeight = 24.sp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { vm.localPlayer.seekTo(line.timeMs) }
-                                        .padding(vertical = 4.dp, horizontal = 6.dp)
-                                )
-                            }
-                        }
-                    }
-                    lyrics?.instrumental == true -> {
-                        Text(s.instrumentalTrack, color = TextSecondary, fontSize = 15.sp)
-                    }
-                    !lyrics?.plainLyrics.isNullOrBlank() -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = lyrics!!.plainLyrics,
-                                color = TextPrimary,
-                                fontSize = 15.sp,
-                                textAlign = TextAlign.Center,
-                                lineHeight = 23.sp
+                            Icon(
+                                Icons.Default.MusicNote,
+                                contentDescription = null,
+                                tint = AccentAmber.copy(alpha = 0.55f),
+                                modifier = Modifier.size(92.dp)
                             )
                         }
                     }
-                    else -> {
-                        Text(s.lyricsNotFound, color = TextSecondary, fontSize = 15.sp)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(BgSecondary.copy(alpha = 0.75f))
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        isLoadingLyrics -> {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(color = AccentAmber, modifier = Modifier.size(28.dp))
+                                Text(s.lyricsSearching, color = TextSecondary, fontSize = 13.sp)
+                            }
+                        }
+                        lrcLines.isNotEmpty() -> {
+                            LazyColumn(
+                                state = lrcListState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 16.dp, vertical = 22.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                itemsIndexed(lrcLines) { idx, line ->
+                                    val isActive = idx == activeLineIdx
+                                    Text(
+                                        text = line.text,
+                                        color = if (isActive) AccentAmber else TextSecondary.copy(alpha = 0.55f),
+                                        fontSize = if (isActive) 20.sp else 15.sp,
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = if (isActive) 26.sp else 22.sp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (isActive) AccentAmberSoft.copy(alpha = 0.5f) else Color.Transparent)
+                                            .clickable { vm.localPlayer.seekTo(line.timeMs) }
+                                            .padding(vertical = 5.dp, horizontal = 8.dp)
+                                    )
+                                }
+                            }
+                        }
+                        lyrics?.instrumental == true -> {
+                            Text(s.instrumentalTrack, color = TextSecondary, fontSize = 15.sp)
+                        }
+                        !lyrics?.plainLyrics.isNullOrBlank() -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = lyrics!!.plainLyrics,
+                                    color = TextPrimary,
+                                    fontSize = 15.sp,
+                                    textAlign = TextAlign.Center,
+                                    lineHeight = 24.sp
+                                )
+                            }
+                        }
+                        else -> {
+                            Text(s.lyricsNotFound, color = TextSecondary, fontSize = 15.sp)
+                        }
                     }
                 }
             }
@@ -287,27 +417,33 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
 
         // Metadata + Controls block
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = track.title,
                 color = TextPrimary,
-                fontSize = 20.sp,
+                fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.3).sp,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = track.artist.ifBlank { s.unknownArtist },
                 color = TextSecondary,
-                fontSize = 14.sp,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (track.album.isNotBlank()) {
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = track.album,
                     color = TextMuted,
@@ -317,7 +453,7 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
 
             val durMs = playerState.durationMs.coerceAtLeast(1000L)
             val displayedMs = draggingPosMs ?: playerState.positionMs.toFloat().coerceIn(0f, durMs.toFloat())
@@ -332,15 +468,34 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                     }
                 },
                 valueRange = 0f..durMs.toFloat(),
-                colors = SliderDefaults.colors(thumbColor = AccentAmber, activeTrackColor = AccentAmber),
+                colors = SliderDefaults.colors(
+                    thumbColor = AccentAmber,
+                    activeTrackColor = AccentAmber,
+                    inactiveTrackColor = BorderStrong
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatMs(displayedMs.toLong()), color = TextSecondary, fontSize = 12.sp)
-                Text(formatMs(durMs), color = TextSecondary, fontSize = 12.sp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatMs(displayedMs.toLong()),
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = formatMs(durMs),
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -351,67 +506,67 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                     Icon(
                         Icons.Default.Shuffle,
                         contentDescription = "Shuffle",
-                        tint = if (playerState.shuffleEnabled) AccentAmber else TextSecondary
+                        tint = if (playerState.shuffleEnabled) AccentAmber else TextMuted,
+                        modifier = Modifier.size(22.dp)
                     )
-                }
-                IconButton(onClick = { Haptics.click(context); vm.localPlayer.previous() }) {
-                    Icon(Icons.Default.SkipPrevious, contentDescription = "Prev", tint = TextPrimary, modifier = Modifier.size(36.dp))
                 }
                 IconButton(
-                    onClick = { Haptics.click(context); vm.localPlayer.togglePlayPause() },
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(AccentAmber)
+                    onClick = { Haptics.click(context); vm.localPlayer.previous() },
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
-                        imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = "Play/Pause",
-                        tint = AccentText,
-                        modifier = Modifier.size(34.dp)
+                        Icons.Default.SkipPrevious,
+                        contentDescription = "Prev",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(38.dp)
                     )
                 }
-                IconButton(onClick = { Haptics.click(context); vm.localPlayer.next() }) {
-                    Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary, modifier = Modifier.size(36.dp))
+                Surface(
+                    onClick = { Haptics.click(context); vm.localPlayer.togglePlayPause() },
+                    shape = CircleShape,
+                    color = AccentAmber,
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.size(68.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = "Play/Pause",
+                            tint = AccentText,
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { Haptics.click(context); vm.localPlayer.next() },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        Icons.Default.SkipNext,
+                        contentDescription = "Next",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(38.dp)
+                    )
                 }
                 IconButton(onClick = { vm.localPlayer.cycleRepeatMode() }) {
                     Icon(
                         imageVector = if (playerState.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                         contentDescription = "Repeat",
-                        tint = if (playerState.repeatMode != Player.REPEAT_MODE_OFF) AccentAmber else TextSecondary
+                        tint = if (playerState.repeatMode != Player.REPEAT_MODE_OFF) AccentAmber else TextMuted,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
             Spacer(Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { showLyrics = !showLyrics }) {
-                    Icon(
-                        Icons.Default.Lyrics,
-                        contentDescription = s.lyricsDesc,
-                        tint = if (showLyrics) AccentAmber else TextSecondary
-                    )
-                }
-                IconButton(onClick = { showQueueSheet = true }) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = s.queueDesc,
-                        tint = TextSecondary
-                    )
-                }
-            }
         }
     }
 
     if (showQueueSheet) {
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
-            containerColor = SurfaceCard
+            containerColor = BgSecondary,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -590,6 +745,43 @@ fun LocalNowPlayingSheet(vm: MainViewModel) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerModePill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) AccentAmberSoft else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (selected) AccentAmberBorder else Color.Transparent,
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) AccentAmber else TextSecondary,
+            modifier = Modifier.size(15.dp)
+        )
+        Text(
+            text = label,
+            color = if (selected) AccentAmber else TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1
+        )
     }
 }
 

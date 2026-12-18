@@ -12,7 +12,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,13 +25,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -46,6 +51,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,15 +60,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.miffle.posluchac.ui.LocalStrings
 import com.miffle.posluchac.ui.MainViewModel
 import com.miffle.posluchac.ui.screens.LibraryScreen
@@ -72,13 +84,18 @@ import com.miffle.posluchac.ui.screens.SearchDownloadsScreen
 import com.miffle.posluchac.ui.screens.SettingsScreen
 import com.miffle.posluchac.ui.stringsFor
 import com.miffle.posluchac.ui.theme.AccentAmber
+import com.miffle.posluchac.ui.theme.AccentAmberSoft
 import com.miffle.posluchac.ui.theme.AccentText
 import com.miffle.posluchac.ui.theme.BgPrimary
 import com.miffle.posluchac.ui.theme.BgSecondary
+import com.miffle.posluchac.ui.theme.BorderSubtle
 import com.miffle.posluchac.ui.theme.PosluchacTheme
 import com.miffle.posluchac.ui.theme.SurfaceCard
+import com.miffle.posluchac.ui.theme.SurfaceElevated
+import com.miffle.posluchac.ui.theme.TextMuted
 import com.miffle.posluchac.ui.theme.TextPrimary
 import com.miffle.posluchac.ui.theme.TextSecondary
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
@@ -157,44 +174,142 @@ private fun PosluchacApp(vm: MainViewModel) {
             modifier = Modifier.statusBarsPadding(),
             containerColor = BgPrimary,
             bottomBar = {
-                Column {
+                Column(modifier = Modifier.background(BgPrimary)) {
                     localPlayerState.currentTrack?.let { track ->
-                        Row(
+                        val progress = if (localPlayerState.durationMs > 0L) {
+                            (localPlayerState.positionMs.toFloat() / localPlayerState.durationMs.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(SurfaceCard)
-                                .clickable { vm.openFullPlayer() }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = SurfaceCard,
+                            shadowElevation = 8.dp,
+                            tonalElevation = 2.dp,
+                            border = BorderStroke(1.dp, BorderSubtle)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(track.title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(track.artist.ifBlank { s.offlinePlayer }, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            IconButton(onClick = { vm.localPlayer.togglePlayPause() }) {
-                                Icon(
-                                    imageVector = if (localPlayerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = "Play/Pause",
-                                    tint = AccentAmber
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { vm.openFullPlayer() }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    var miniCoverFailed by remember(track.coverPath) { mutableStateOf(false) }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(SurfaceElevated)
+                                            .border(0.5.dp, BorderSubtle, RoundedCornerShape(10.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (track.coverPath.isNotBlank() && !miniCoverFailed) {
+                                            AsyncImage(
+                                                model = File(track.coverPath),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                onError = { miniCoverFailed = true },
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.MusicNote,
+                                                contentDescription = null,
+                                                tint = TextMuted,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.title,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(1.dp))
+                                        Text(
+                                            text = track.artist.ifBlank { s.offlinePlayer },
+                                            color = TextSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    IconButton(
+                                        onClick = { vm.localPlayer.togglePlayPause() },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (localPlayerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                            contentDescription = "Play/Pause",
+                                            tint = AccentAmber,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { vm.localPlayer.next() },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.SkipNext,
+                                            contentDescription = "Next",
+                                            tint = TextPrimary,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+                                }
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.dp),
+                                    color = AccentAmber,
+                                    trackColor = Color.Transparent
                                 )
-                            }
-                            IconButton(onClick = { vm.localPlayer.next() }) {
-                                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = TextPrimary)
                             }
                         }
                     }
 
-                    NavigationBar(containerColor = BgSecondary) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(BorderSubtle)
+                    )
+                    NavigationBar(
+                        containerColor = BgSecondary,
+                        tonalElevation = 0.dp
+                    ) {
                         tabs.forEachIndexed { idx, (label, icon) ->
+                            val selected = selectedTab == idx
                             NavigationBarItem(
-                                selected = selectedTab == idx,
+                                selected = selected,
                                 onClick = { selectedTab = idx },
-                                icon = { Icon(icon, contentDescription = label) },
+                                icon = {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = label,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                },
                                 label = {
                                     Text(
                                         text = label,
                                         fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -203,9 +318,9 @@ private fun PosluchacApp(vm: MainViewModel) {
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = AccentAmber,
                                     selectedTextColor = AccentAmber,
-                                    unselectedIconColor = TextSecondary,
-                                    unselectedTextColor = TextSecondary,
-                                    indicatorColor = SurfaceCard
+                                    unselectedIconColor = TextMuted,
+                                    unselectedTextColor = TextMuted,
+                                    indicatorColor = AccentAmberSoft
                                 )
                             )
                         }
