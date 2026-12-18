@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { ref, onMounted } from 'vue'
-import BottomNav from './components/BottomNav.vue'
+import NavRail from './components/NavRail.vue'
 import SearchView from './components/SearchView.vue'
 import LibraryView from './components/LibraryView.vue'
 import PlayerBar from './components/PlayerBar.vue'
@@ -49,7 +49,7 @@ onMounted(() => {
       <SettingsView v-show="currentView === 'settings'" />
     </main>
 
-    <BottomNav :current-view="currentView" @navigate="currentView = $event" />
+    <NavRail :current-view="currentView" @navigate="currentView = $event" />
     <PlayerBar />
     <FullscreenCover />
     <UpdateModal />
@@ -93,6 +93,7 @@ onMounted(() => {
   --font-sans:         'Segoe UI Variable Text', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-mono:         'Cascadia Mono', 'JetBrains Mono', 'Consolas', monospace;
 
+  --rail-w:            64px;
   --player-h:          84px;
 }
 
@@ -112,7 +113,7 @@ body {
 
 .app {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: var(--rail-w) 1fr;
   grid-template-rows: 1fr var(--player-h);
   height: 100vh;
   overflow: hidden;
@@ -120,10 +121,10 @@ body {
 }
 
 .main-content {
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 1;
   overflow-y: auto;
-  padding: 28px 36px 88px;
+  padding: 28px 36px;
   background: var(--bg);
 }
 

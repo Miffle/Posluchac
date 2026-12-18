@@ -558,7 +558,7 @@ async function handleToggleFavourite() {
 
 <style scoped>
 .player-bar {
-  grid-column: 1;
+  grid-column: 1 / 3;
   grid-row: 2;
   background: var(--bg2);
   border-top: 1px solid var(--border);
