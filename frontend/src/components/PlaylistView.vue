@@ -4,6 +4,7 @@ import {
   Download,
   Upload,
   ListMusic,
+  ListEnd,
   X,
   Plus,
   Tag,
@@ -17,6 +18,7 @@ import { usePlaylistsStore, Playlist, PlaylistTrack } from '../store/playlists'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
+import { enqueueTrackWithToast } from '../utils/queue'
 import EditMetadataModal from './EditMetadataModal.vue'
 
 const playlistsStore = usePlaylistsStore()
@@ -125,6 +127,18 @@ function isTrackActive(t: PlaylistTrack): boolean {
 
 function isTrackPlaying(t: PlaylistTrack): boolean {
   return isTrackActive(t) && player.isPlaying
+}
+
+function addTrackToQueue(tItem: PlaylistTrack) {
+  enqueueTrackWithToast(player, dialog, t, {
+    infoHash: tItem.infoHash,
+    filePath: tItem.filePath,
+    fileName: tItem.fileName,
+    title: tItem.title,
+    artist: tItem.artist,
+    album: tItem.album,
+    coverPath: tItem.coverPath
+  })
 }
 
 function handlePlayClick(t: PlaylistTrack) {
@@ -251,6 +265,13 @@ onMounted(async () => {
               </div>
               <div class="track-duration">{{ formatDuration(track.durationSec) }}</div>
               <div class="track-actions">
+                <button
+                  class="edit-btn"
+                  @click.stop="addTrackToQueue(track)"
+                  :title="t('player.addToQueue')"
+                >
+                  <ListEnd :size="15" :stroke-width="1.8" />
+                </button>
                 <button
                   class="edit-btn"
                   @click.stop="openEditMetadata(track)"

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { GetStatus, Pause, Stop, SeekTo, SetVolume, PlayTrack, RestoreTrack, IsCurrentTrackSaved, SaveCurrentStreamedTrack, ConsumePendingDeepLink, BuildShareLink } from '../../wailsjs/go/main/App'
+import { GetStatus, Pause, Stop, SeekTo, SetVolume, GetSavedVolume, PlayTrack, RestoreTrack, IsCurrentTrackSaved, SaveCurrentStreamedTrack, IsCurrentTrackFavourite, ToggleCurrentTrackFavourite, ConsumePendingDeepLink, BuildShareLink } from '../../wailsjs/go/main/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { useDialogStore } from './dialog'
 
@@ -53,6 +53,9 @@ export const usePlayerStore = defineStore('player', () => {
   const isCoverFullscreen = ref<boolean>(false)
   const isCurrentSaved = ref<boolean>(false)
   const isSavingTrack = ref<boolean>(false)
+  const isCurrentFavourite = ref<boolean>(false)
+  const isTogglingFavourite = ref<boolean>(false)
+  const favouriteRevision = ref<number>(0)
 
   // Shuffle queue & history for non-repeating shuffle cycle with backward navigation
   const unplayedIndices = ref<number[]>([])
@@ -98,6 +101,7 @@ export const usePlayerStore = defineStore('player', () => {
   let statusEpoch = 0
   let activeTransitionCount = 0
   let volumeInitialized = false
+  let lastUserVolumeAt = 0
   let sessionRestored = false
   let sessionSaveTick = 0
 
@@ -174,6 +178,39 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
 
+  async function checkIfCurrentFavourite() {
+    const tr = status.value.track
+    if (!tr) {
+      isCurrentFavourite.value = false
+      return
+    }
+    try {
+      isCurrentFavourite.value = await IsCurrentTrackFavourite()
+    } catch {
+      isCurrentFavourite.value = false
+    }
+  }
+
+  async function toggleCurrentFavourite(): Promise<boolean> {
+    if (isTogglingFavourite.value || !status.value.track) return isCurrentFavourite.value
+    isTogglingFavourite.value = true
+    try {
+      const nextFav = await ToggleCurrentTrackFavourite()
+      isCurrentFavourite.value = !!nextFav
+      isCurrentSaved.value = true
+      favouriteRevision.value++
+      return isCurrentFavourite.value
+    } finally {
+      isTogglingFavourite.value = false
+    }
+  }
+
+  function syncFavouriteForTrack(filePath: string, favourite: boolean) {
+    if (status.value.track?.filePath === filePath) {
+      isCurrentFavourite.value = favourite
+    }
+  }
+
   async function saveCurrentTrack(): Promise<boolean> {
     if (isSavingTrack.value) return false
     isSavingTrack.value = true
@@ -216,7 +253,21 @@ export const usePlayerStore = defineStore('player', () => {
     isPollInFlight = true
     try {
       if (!volumeInitialized) {
-        await SetVolume(status.value.volume)
+        try {
+          const dbVol = await GetSavedVolume()
+          if (typeof dbVol === 'number' && dbVol >= 0 && dbVol <= 1) {
+            status.value.volume = dbVol
+            try {
+              localStorage.setItem('torrent_player_volume', dbVol.toString())
+            } catch { /* ignore */ }
+          } else if (savedVol !== null) {
+            await SetVolume(status.value.volume)
+          }
+        } catch {
+          if (savedVol !== null) {
+            await SetVolume(status.value.volume)
+          }
+        }
         volumeInitialized = true
       }
 
@@ -234,14 +285,26 @@ export const usePlayerStore = defineStore('player', () => {
       const prev = lastState
       lastState = s.state
       const trackChanged = (s.track?.filePath !== status.value.track?.filePath) || (s.track?.infoHash !== status.value.track?.infoHash)
+      const isRecentUserVolume = Date.now() - lastUserVolumeAt < 600
+      const resolvedVolume = isRecentUserVolume
+        ? status.value.volume
+        : (typeof s.volume === 'number' ? s.volume : status.value.volume)
+
+      if (!isRecentUserVolume && typeof s.volume === 'number' && Math.abs(s.volume - status.value.volume) > 0.001) {
+        try {
+          localStorage.setItem('torrent_player_volume', s.volume.toString())
+        } catch { /* ignore */ }
+      }
+
       status.value = {
         ...s,
         track: s.track || status.value.track,
-        volume: typeof s.volume === 'number' ? s.volume : status.value.volume
+        volume: resolvedVolume
       }
 
       if (trackChanged) {
         checkIfCurrentSaved()
+        checkIfCurrentFavourite()
         savePlaybackSession()
       } else if (s.state === 'playing' || s.state === 'paused') {
         sessionSaveTick++
@@ -301,6 +364,7 @@ export const usePlayerStore = defineStore('player', () => {
           currentIndex.value = 0
           sessionRestored = true
           checkIfCurrentSaved()
+          checkIfCurrentFavourite()
         }
       })
       EventsOn('deeplink:error', (msg: string) => {
@@ -523,6 +587,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   async function seek(seconds: number) {
+    status.value.positionSec = seconds
     if (status.value.state === 'stopped') {
       const track = currentQueueTrack.value || status.value.track
       if (track) {
@@ -537,6 +602,7 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   async function setVolume(v: number) {
+    lastUserVolumeAt = Date.now()
     status.value.volume = v
     try {
       localStorage.setItem('torrent_player_volume', v.toString())
@@ -610,11 +676,16 @@ export const usePlayerStore = defineStore('player', () => {
   })
 
   function addToQueue(track: QueueTrack): boolean {
+    if (playlist.value.length === 0 || currentIndex.value < 0) {
+      void play(track.infoHash, track.filePath, [track])
+      return true
+    }
     if (playlist.value.some(t => t.filePath === track.filePath)) return false
     playlist.value.push(track)
     if (isShuffled.value) {
       unplayedIndices.value.push(playlist.value.length - 1)
     }
+    savePlaybackSession()
     return true
   }
 
@@ -662,8 +733,9 @@ export const usePlayerStore = defineStore('player', () => {
     if (fromDisplayIdx < 0 || fromDisplayIdx >= items.length || toDisplayIdx < 0 || toDisplayIdx >= items.length) return
     const fromItem = items[fromDisplayIdx]
     const toItem = items[toDisplayIdx]
-    if (fromItem.state === 'current' || toItem.state === 'current') return
+    if (fromItem.state === 'current') return
     if (isShuffled.value) {
+      if (toItem.state === 'current') return
       if (fromItem.state === 'upcoming' && toItem.state === 'upcoming') {
         const f = unplayedIndices.value.indexOf(fromItem.playlistIndex)
         const t = unplayedIndices.value.indexOf(toItem.playlistIndex)
@@ -680,12 +752,16 @@ export const usePlayerStore = defineStore('player', () => {
         }
       }
     } else {
-      const curTrack = playlist.value[currentIndex.value]
-      const [moved] = playlist.value.splice(fromItem.playlistIndex, 1)
-      playlist.value.splice(toItem.playlistIndex, 0, moved)
-      if (curTrack) {
-        const newCur = playlist.value.indexOf(curTrack)
-        if (newCur !== -1) currentIndex.value = newCur
+      const fromPlIdx = fromItem.playlistIndex
+      const toPlIdx = toItem.playlistIndex
+      if (fromPlIdx === toPlIdx) return
+      const curIdx = currentIndex.value
+      const [moved] = playlist.value.splice(fromPlIdx, 1)
+      playlist.value.splice(toPlIdx, 0, moved)
+      if (fromPlIdx < curIdx && toPlIdx >= curIdx) {
+        currentIndex.value = curIdx - 1
+      } else if (fromPlIdx > curIdx && toPlIdx <= curIdx) {
+        currentIndex.value = curIdx + 1
       }
     }
   }
@@ -735,6 +811,12 @@ export const usePlayerStore = defineStore('player', () => {
     isSavingTrack,
     checkIfCurrentSaved,
     saveCurrentTrack,
+    isCurrentFavourite,
+    isTogglingFavourite,
+    favouriteRevision,
+    checkIfCurrentFavourite,
+    toggleCurrentFavourite,
+    syncFavouriteForTrack,
     shareCurrentTrack
   }
 })

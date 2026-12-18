@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import {
   Music,
   Maximize2,
@@ -13,6 +13,7 @@ import {
   SkipForward,
   Repeat,
   Repeat1,
+  Heart,
   VolumeX,
   Volume1,
   Volume2,
@@ -25,37 +26,152 @@ import {
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
+import { useSeekScrub } from '../utils/useSeekScrub'
 
 const player = usePlayerStore()
 const dialog = useDialogStore()
 const { t } = useI18n()
 const s = computed(() => player.status)
 const showQueue = ref(false)
+const queueListRef = ref<HTMLElement | null>(null)
 const draggedQueueIdx = ref<number | null>(null)
-const dragOverQueueIdx = ref<number | null>(null)
+const dropSlotIdx = ref<number | null>(null)
 
-function onQueueDragStart(idx: number) {
-  draggedQueueIdx.value = idx
-}
+let dragStartIdx: number | null = null
+let dragStartY = 0
+let dragStartX = 0
+let dragThresholdMet = false
+let suppressNextQueueClick = false
+let activePointerId: number | null = null
+let cleanupListenersFn: (() => void) | null = null
 
-function onQueueDragOver(idx: number) {
-  if (draggedQueueIdx.value !== null && draggedQueueIdx.value !== idx) {
-    dragOverQueueIdx.value = idx
+function cleanupQueueDragListeners() {
+  if (cleanupListenersFn) {
+    cleanupListenersFn()
+    cleanupListenersFn = null
   }
 }
 
-function onQueueDrop(targetIdx: number) {
-  if (draggedQueueIdx.value !== null && draggedQueueIdx.value !== targetIdx) {
-    player.moveQueueItem(draggedQueueIdx.value, targetIdx)
-  }
+function resetQueueDragState() {
+  cleanupQueueDragListeners()
+  dragStartIdx = null
+  activePointerId = null
+  dragThresholdMet = false
   draggedQueueIdx.value = null
-  dragOverQueueIdx.value = null
+  dropSlotIdx.value = null
 }
 
-function onQueueDragEnd() {
-  draggedQueueIdx.value = null
-  dragOverQueueIdx.value = null
+function computeDropSlot(clientY: number, fromIdx: number): number | null {
+  const listEl = queueListRef.value
+  if (!listEl) return null
+  const itemEls = Array.from(listEl.querySelectorAll('.queue-item')) as HTMLElement[]
+  if (!itemEls.length) return null
+
+  let slot = itemEls.length
+  for (let i = 0; i < itemEls.length; i++) {
+    const rect = itemEls[i].getBoundingClientRect()
+    const midY = rect.top + rect.height / 2
+    if (clientY < midY) {
+      slot = i
+      break
+    }
+  }
+
+  if (player.isShuffled) {
+    const items = player.queueDisplayItems
+    const fromItem = items[fromIdx]
+    const curPos = items.findIndex(it => it.state === 'current')
+    if (fromItem && curPos !== -1) {
+      if (fromItem.state === 'played') {
+        slot = Math.max(0, Math.min(slot, curPos))
+      } else if (fromItem.state === 'upcoming') {
+        slot = Math.max(curPos + 1, Math.min(slot, items.length))
+      }
+    }
+  }
+  return slot
 }
+
+function autoScrollQueueList(clientY: number) {
+  const listEl = queueListRef.value
+  if (!listEl) return
+  const rect = listEl.getBoundingClientRect()
+  const edge = 36
+  if (clientY < rect.top + edge) {
+    listEl.scrollTop -= Math.max(4, Math.round((rect.top + edge - clientY) * 0.35))
+  } else if (clientY > rect.bottom - edge) {
+    listEl.scrollTop += Math.max(4, Math.round((clientY - (rect.bottom - edge)) * 0.35))
+  }
+}
+
+function onQueuePointerDown(e: PointerEvent, idx: number, state: string) {
+  if (e.button !== 0 || state === 'current') return
+  cleanupQueueDragListeners()
+  dragStartIdx = idx
+  dragStartY = e.clientY
+  dragStartX = e.clientX
+  activePointerId = e.pointerId
+  dragThresholdMet = false
+  const onHandle = !!(e.target as HTMLElement)?.closest('.queue-drag-handle')
+  const threshold = onHandle ? 2 : 5
+
+  const onMove = (ev: PointerEvent) => {
+    if (activePointerId !== null && ev.pointerId !== activePointerId) return
+    if (dragStartIdx === null) return
+    const dy = Math.abs(ev.clientY - dragStartY)
+    const dx = Math.abs(ev.clientX - dragStartX)
+    if (!dragThresholdMet) {
+      if (dy < threshold && dx < threshold) return
+      dragThresholdMet = true
+      draggedQueueIdx.value = dragStartIdx
+      suppressNextQueueClick = true
+    }
+    ev.preventDefault()
+    autoScrollQueueList(ev.clientY)
+    dropSlotIdx.value = computeDropSlot(ev.clientY, dragStartIdx)
+  }
+
+  const onUp = (ev: PointerEvent) => {
+    if (activePointerId !== null && ev.pointerId !== activePointerId) return
+    if (dragThresholdMet && dragStartIdx !== null && dropSlotIdx.value !== null) {
+      const slot = dropSlotIdx.value
+      const fromIdx = dragStartIdx
+      if (slot !== fromIdx && slot !== fromIdx + 1) {
+        const targetIdx = slot > fromIdx ? slot - 1 : slot
+        player.moveQueueItem(fromIdx, targetIdx)
+      }
+    }
+    if (dragThresholdMet) {
+      setTimeout(() => {
+        suppressNextQueueClick = false
+      }, 50)
+    }
+    resetQueueDragState()
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+  cleanupListenersFn = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+  }
+}
+
+function onQueueItemClick(playlistIndex: number) {
+  if (suppressNextQueueClick) return
+  player.jumpToQueueIndex(playlistIndex)
+}
+
+const isDropSlotVisible = computed(() => {
+  if (draggedQueueIdx.value === null || dropSlotIdx.value === null) return false
+  return dropSlotIdx.value !== draggedQueueIdx.value && dropSlotIdx.value !== draggedQueueIdx.value + 1
+})
+
+onUnmounted(() => {
+  cleanupQueueDragListeners()
+})
 
 function formatTime(sec: number): string {
   if (!sec || isNaN(sec)) return '0:00'
@@ -64,23 +180,19 @@ function formatTime(sec: number): string {
   return `${m}:${secRemaining.toString().padStart(2, '0')}`
 }
 
-const progress = computed(() => {
-  if (!s.value.durationSec) return 0
-  return Math.min(100, Math.max(0, (s.value.positionSec / s.value.durationSec) * 100))
+const {
+  isScrubbing,
+  displayPositionSec,
+  progressPercent: progress,
+  onSeekPointerDown,
+} = useSeekScrub({
+  barSelector: '.progress-bar',
+  getDuration: () => s.value.durationSec || 0,
+  getPosition: () => s.value.positionSec || 0,
+  onCommitSeek: (sec) => {
+    player.seek(sec)
+  },
 })
-
-function onSeekClick(e: MouseEvent) {
-  if (!s.value.durationSec) return
-  const container = e.currentTarget as HTMLElement
-  const bar = container.querySelector('.progress-bar') as HTMLElement
-  if (!bar) return
-  const rect = bar.getBoundingClientRect()
-  let clickX = e.clientX - rect.left
-  if (clickX < 0) clickX = 0
-  if (clickX > rect.width) clickX = rect.width
-  const ratio = clickX / rect.width
-  player.seek(ratio * s.value.durationSec)
-}
 
 const repeatTooltip = computed(() => {
   if (player.repeatMode === 'one') return t('player.repeatOne')
@@ -158,6 +270,16 @@ async function handleShareTrack() {
   try {
     await player.shareCurrentTrack()
     dialog.toast(t('player.toastShareCopied'), 'success')
+  } catch (err: any) {
+    dialog.toast(err?.message || String(err), 'error')
+  }
+}
+
+async function handleToggleFavourite() {
+  if (!s.value.track || player.isTogglingFavourite) return
+  try {
+    const isFav = await player.toggleCurrentFavourite()
+    dialog.toast(isFav ? t('player.toastAddedToFavourites') : t('player.toastRemovedFromFavourites'), 'success')
   } catch (err: any) {
     dialog.toast(err?.message || String(err), 'error')
   }
@@ -279,14 +401,25 @@ async function handleShareTrack() {
           <Repeat1 v-if="player.repeatMode === 'one'" :size="15" :stroke-width="1.9" />
           <Repeat v-else :size="15" :stroke-width="1.8" />
         </button>
+
+        <button
+          class="ctrl-btn mode-btn fav-ctrl-btn"
+          :class="{ active: player.isCurrentFavourite }"
+          :disabled="!s.track || player.isTogglingFavourite"
+          @click="handleToggleFavourite"
+          :title="player.isCurrentFavourite ? t('player.removeFromFavourites') : t('player.addToFavourites')"
+        >
+          <Loader2 v-if="player.isTogglingFavourite" :size="14" :stroke-width="2" class="btn-spinner" />
+          <Heart v-else :size="15" :stroke-width="1.8" :fill="player.isCurrentFavourite ? 'currentColor' : 'none'" />
+        </button>
       </div>
 
       <div
         class="progress-container"
-        @click="onSeekClick"
-        :class="{ inactive: !s.durationSec }"
+        @pointerdown="onSeekPointerDown"
+        :class="{ inactive: !s.durationSec, 'is-scrubbing': isScrubbing }"
       >
-        <span class="time-label">{{ formatTime(s.positionSec) }}</span>
+        <span class="time-label">{{ formatTime(displayPositionSec) }}</span>
         <div class="progress-bar">
           <div class="progress-fill" :style="{ width: progress + '%' }">
             <div class="progress-thumb"></div>
@@ -360,27 +493,30 @@ async function handleShareTrack() {
         <div v-if="!player.queueDisplayItems.length" class="queue-empty">
           {{ t('player.queueEmpty') }}
         </div>
-        <div v-else class="queue-list">
-          <button
+        <div
+          v-else
+          ref="queueListRef"
+          class="queue-list"
+          :class="{ 'is-reordering': draggedQueueIdx !== null }"
+        >
+          <div
             v-for="(item, idx) in player.queueDisplayItems"
             :key="item.track.filePath + '_' + item.playlistIndex + '_' + idx"
             class="queue-item"
+            role="button"
+            tabindex="0"
             :class="{
               'is-played': item.state === 'played',
               'is-current': item.state === 'current',
               'is-dragging': draggedQueueIdx === idx,
-              'drop-gap-top': dragOverQueueIdx === idx && draggedQueueIdx !== null && draggedQueueIdx > idx && item.state !== 'current',
-              'drop-gap-bottom': dragOverQueueIdx === idx && draggedQueueIdx !== null && draggedQueueIdx < idx && item.state !== 'current'
+              'drop-line-top': isDropSlotVisible && dropSlotIdx === idx,
+              'drop-line-bottom': isDropSlotVisible && dropSlotIdx === player.queueDisplayItems.length && idx === player.queueDisplayItems.length - 1
             }"
-            :draggable="item.state !== 'current'"
-            @dragstart="onQueueDragStart(idx)"
-            @dragenter.prevent="onQueueDragOver(idx)"
-            @dragover.prevent="onQueueDragOver(idx)"
-            @drop="onQueueDrop(idx)"
-            @dragend="onQueueDragEnd"
-            @click="player.jumpToQueueIndex(item.playlistIndex)"
+            @pointerdown="onQueuePointerDown($event, idx, item.state)"
+            @click="onQueueItemClick(item.playlistIndex)"
+            @keydown.enter="onQueueItemClick(item.playlistIndex)"
           >
-            <span class="queue-drag-handle" v-if="item.state !== 'current'" @click.stop>
+            <span class="queue-drag-handle" v-if="item.state !== 'current'">
               <GripVertical :size="14" />
             </span>
             <span class="queue-idx">{{ item.state === 'current' ? '▶' : idx + 1 }}</span>
@@ -388,7 +524,7 @@ async function handleShareTrack() {
               <div class="queue-title">{{ item.track.title || item.track.fileName }}</div>
               <div class="queue-artist" v-if="item.track.artist">{{ item.track.artist }}</div>
             </div>
-          </button>
+          </div>
         </div>
       </div>
     </Teleport>
@@ -397,7 +533,7 @@ async function handleShareTrack() {
 
 <style scoped>
 .player-bar {
-  grid-column: 1 / 3;
+  grid-column: 1;
   grid-row: 2;
   background: var(--bg2);
   border-top: 1px solid var(--border);
@@ -586,6 +722,7 @@ async function handleShareTrack() {
   padding: 5px 0;
   cursor: pointer;
   user-select: none;
+  touch-action: none;
 }
 
 .progress-container.inactive {
@@ -611,7 +748,8 @@ async function handleShareTrack() {
   transition: height 0.14s ease;
 }
 
-.progress-container:hover:not(.inactive) .progress-bar {
+.progress-container:hover:not(.inactive) .progress-bar,
+.progress-container.is-scrubbing:not(.inactive) .progress-bar {
   height: 6px;
 }
 
@@ -623,7 +761,8 @@ async function handleShareTrack() {
   transition: background-color 0.14s ease;
 }
 
-.progress-container:hover:not(.inactive) .progress-fill {
+.progress-container:hover:not(.inactive) .progress-fill,
+.progress-container.is-scrubbing:not(.inactive) .progress-fill {
   background: var(--accent-hover);
 }
 
@@ -641,7 +780,8 @@ async function handleShareTrack() {
   pointer-events: none;
 }
 
-.progress-container:hover:not(.inactive) .progress-thumb {
+.progress-container:hover:not(.inactive) .progress-thumb,
+.progress-container.is-scrubbing:not(.inactive) .progress-thumb {
   transform: translateY(-50%) scale(1);
 }
 
@@ -819,7 +959,12 @@ async function handleShareTrack() {
   gap: 2px;
 }
 
+.queue-list.is-reordering {
+  cursor: grabbing;
+}
+
 .queue-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -827,6 +972,9 @@ async function handleShareTrack() {
   text-align: left;
   padding: 8px 10px;
   border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
   transition: background 0.12s ease;
 }
 
@@ -863,16 +1011,33 @@ async function handleShareTrack() {
 
 .queue-item.is-dragging {
   opacity: 0.4;
+  background: var(--surface2);
 }
 
-.queue-item.drop-gap-top {
-  margin-top: 28px;
-  border-top: 2px solid var(--accent);
+.queue-item.drop-line-top::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  pointer-events: none;
 }
 
-.queue-item.drop-gap-bottom {
-  margin-bottom: 28px;
-  border-bottom: 2px solid var(--accent);
+.queue-item.drop-line-bottom::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  pointer-events: none;
 }
 
 .queue-idx {

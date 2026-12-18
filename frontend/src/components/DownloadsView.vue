@@ -14,6 +14,7 @@ import {
   ArrowDown,
   Users,
   Check,
+  ListEnd,
   Trash2
 } from 'lucide-vue-next'
 import { useDownloadsStore } from '../store/downloads'
@@ -21,6 +22,7 @@ import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
 import { useSettingsStore } from '../store/settings'
 import { useI18n } from '../i18n'
+import { enqueueTrackWithToast } from '../utils/queue'
 import { OpenDownloadFolder, OpenTorrentFolder, OpenFileInFolder } from '../../wailsjs/go/main/App'
 import { promptAndChangeDownloadDir } from '../utils/downloadDir'
 
@@ -80,6 +82,20 @@ async function openTorrentFolder(infoHash: string) {
   } catch (e: any) {
     dialog.toast(e?.message || String(e), 'error')
   }
+}
+
+function isPlayableAudio(name: string): boolean {
+  const idx = name.lastIndexOf('.')
+  if (idx === -1) return false
+  return ['.mp3', '.flac', '.ogg', '.wav'].includes(name.slice(idx).toLowerCase())
+}
+
+function enqueueTorrentFile(infoHash: string, file: { path: string; name: string }) {
+  enqueueTrackWithToast(player, dialog, t, {
+    infoHash,
+    filePath: file.path,
+    fileName: file.name
+  })
 }
 
 async function playTorrentFile(infoHash: string, filePath: string) {
@@ -354,6 +370,16 @@ async function onDeleteTorrent(d: any) {
               <!-- Listen (streams or plays local file) -->
               <button class="ctrl-mini" @click="playTorrentFile(d.infoHash, f.path)" :title="t('common.play')">
                 <Play :size="12" :stroke-width="2" fill="currentColor" />
+              </button>
+
+              <!-- Add to queue -->
+              <button
+                v-if="isPlayableAudio(f.name)"
+                class="ctrl-mini"
+                @click="enqueueTorrentFile(d.infoHash, f)"
+                :title="t('player.addToQueue')"
+              >
+                <ListEnd :size="12" :stroke-width="2" />
               </button>
               
               <!-- Download if not yet complete/selected -->
