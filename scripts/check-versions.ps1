@@ -35,13 +35,35 @@ if ($wailsJson.version) {
 }
 $verWails = $verWails.TrimStart("v").Trim()
 
-Write-Host "Checking application versions:"
-Write-Host "  internal/updater/updater.go : $verUpdater"
-Write-Host "  frontend/package.json       : $verPkg"
-Write-Host "  wails.json                  : $verWails"
+# 4. android/app/build.gradle.kts
+$androidGradlePath = Join-Path $repoRoot "android/app/build.gradle.kts"
+$androidGradleContent = Get-Content $androidGradlePath -Raw
+if ($androidGradleContent -match 'versionName\s*=\s*(?:.*\?:\s*)?"([^"]+)"') {
+    $verAndroid = $matches[1].TrimStart("v").Trim()
+} else {
+    Write-Error "Could not find versionName in $androidGradlePath"
+    exit 1
+}
 
-if ($verUpdater -ne $verPkg -or $verUpdater -ne $verWails) {
-    Write-Error "Version mismatch! All versions must be synchronized across internal/updater/updater.go, package.json, and wails.json."
+# 5. ios/project.yml
+$iosProjectPath = Join-Path $repoRoot "ios/project.yml"
+$iosProjectContent = Get-Content $iosProjectPath -Raw
+if ($iosProjectContent -match 'MARKETING_VERSION:\s*"?([^"\r\n]+)"?') {
+    $verIos = $matches[1].TrimStart("v").Trim()
+} else {
+    Write-Error "Could not find MARKETING_VERSION in $iosProjectPath"
+    exit 1
+}
+
+Write-Host "Checking application versions:"
+Write-Host "  internal/updater/updater.go  : $verUpdater"
+Write-Host "  frontend/package.json        : $verPkg"
+Write-Host "  wails.json                   : $verWails"
+Write-Host "  android/app/build.gradle.kts : $verAndroid"
+Write-Host "  ios/project.yml              : $verIos"
+
+if ($verUpdater -ne $verPkg -or $verUpdater -ne $verWails -or $verUpdater -ne $verAndroid -or $verUpdater -ne $verIos) {
+    Write-Error "Version mismatch! All versions must be synchronized across internal/updater/updater.go, package.json, wails.json, android/app/build.gradle.kts, and ios/project.yml."
     exit 1
 }
 

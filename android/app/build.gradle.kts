@@ -13,8 +13,8 @@ android {
         applicationId = "com.miffle.posluchac"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10802
-        versionName = (project.findProperty("posluchacVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.8.2"
+        versionCode = 10900
+        versionName = (project.findProperty("posluchacVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.9.0"
     }
 
     signingConfigs {
@@ -95,4 +95,6 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+    testImplementation("junit:junit:4.13.2")
 }

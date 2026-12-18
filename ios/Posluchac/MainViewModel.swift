@@ -431,7 +431,7 @@ final class MainViewModel: ObservableObject {
            !v.isEmpty, !v.hasPrefix("$(") {
             return v
         }
-        return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.2"
+        return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.9.0"
     }
 
     func checkForUpdates(manual: Bool = false) async {

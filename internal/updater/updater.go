@@ -24,7 +24,7 @@ const (
 
 // CurrentVersion is the semantic version reported by the app and updater.
 // It may be overridden at link time (e.g. for CI pre-release builds via -ldflags -X).
-var CurrentVersion = "1.8.2"
+var CurrentVersion = "1.9.0"
 
 type ReleaseAsset struct {
 	Name        string `json:"name"`

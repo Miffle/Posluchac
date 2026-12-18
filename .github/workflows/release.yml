@@ -221,7 +221,8 @@ jobs:
           $body += "|------|----------|$nl"
           $body += "| ``Posluchac.exe`` | Standalone executable (recommended) |$nl"
           $body += "| ``Posluchac-windows-amd64-$tag.zip`` | Zip archive |$nl"
-          $body += "| ``Posluchac-android-*.apk`` | Android APKs (universal, arm64-v8a, armeabi-v7a, x86_64) |$nl$nl"
+          $body += "| ``Posluchac-android-*.apk`` | Android APKs (universal, arm64-v8a, armeabi-v7a, x86_64) |$nl"
+          $body += "| ``Posluchac-ios-*.ipa`` | iOS unsigned IPA (TrollStore / sideloading) |$nl$nl"
           if ($prevTag) {
             $body += "**Full Changelog:** [$prevTag...$tag](https://github.com/${{ github.repository }}/compare/$prevTag...$tag)$nl"
           }

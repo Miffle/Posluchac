@@ -2,9 +2,9 @@
   "$schema": "https://wails.io/schemas/config.v2.json",
   "name": "Posluchac",
   "outputfilename": "Posluchac",
-  "version": "1.8.2",
+  "version": "1.9.0",
   "info": {
-    "productversion": "1.8.2"
+    "productversion": "1.9.0"
   },
   "frontend:install": "npm install",
   "frontend:build": "npm run build",
