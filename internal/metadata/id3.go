@@ -176,10 +176,11 @@ func SaveCover(tags *Tags, audioFilePath string) (string, error) {
 // extractTags pulls tag values out of an id3v2.Tag.
 func extractTags(tag *id3v2.Tag) *Tags {
 	t := &Tags{
-		Title:  strings.TrimSpace(tag.Title()),
-		Artist: strings.TrimSpace(tag.Artist()),
-		Album:  strings.TrimSpace(tag.Album()),
-		Genre:  strings.TrimSpace(tag.Genre()),
+		Title:       strings.TrimSpace(tag.Title()),
+		Artist:      strings.TrimSpace(tag.Artist()),
+		AlbumArtist: strings.TrimSpace(tag.GetTextFrame("TPE2").Text),
+		Album:       strings.TrimSpace(tag.Album()),
+		Genre:       strings.TrimSpace(tag.Genre()),
 	}
 
 	yearStr := strings.TrimSpace(tag.Year())

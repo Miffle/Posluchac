@@ -43,6 +43,7 @@ interface Track {
   fileName: string
   title: string
   artist: string
+  albumArtist?: string
   album: string
   year: number
   genre: string
@@ -361,6 +362,18 @@ function pluralAlbums(count: number): string {
   return 'альбомов'
 }
 
+function getPrimaryArtist(track: Track): string {
+  const albumArtist = (track.albumArtist || '').trim()
+  if (albumArtist && albumArtist !== 'Неизвестный исполнитель') {
+    return albumArtist
+  }
+  let raw = (track.artist || '').trim()
+  raw = raw.replace(/\s*[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\b.*?[\)\]]\s*/gi, ' ')
+  raw = raw.replace(/\s+\b(?:feat\.?|ft\.?|featuring|with)\b.*$/gi, '')
+  raw = raw.trim()
+  return (raw && raw !== 'Неизвестный исполнитель') ? raw : t('library.unknownArtist')
+}
+
 // Group tracks by artist and album
 const artistsList = computed<ArtistGroup[]>(() => {
   const map = new Map<string, {
@@ -371,8 +384,7 @@ const artistsList = computed<ArtistGroup[]>(() => {
   }>()
 
   for (const tr of tracks.value) {
-    const rawArtist = (tr.artist || '').trim()
-    const artistName = (rawArtist && rawArtist !== 'Неизвестный исполнитель') ? rawArtist : t('library.unknownArtist')
+    const artistName = getPrimaryArtist(tr)
     if (!map.has(artistName)) {
       map.set(artistName, {
         name: artistName,
@@ -610,14 +622,14 @@ watch(filteredArtists, (newArtists) => {
                 v-for="(track, idx) in album.tracks"
                 :key="track.id"
                 class="track-row album-row"
-                @dblclick="handleTrackPlayClick(track, selectedArtist.tracks)"
+                @dblclick="handleTrackPlayClick(track, album.tracks)"
                 :class="{ playing: isTrackActive(track) }"
               >
                 <span class="track-num">{{ idx + 1 }}</span>
                 <button
                   class="play-btn"
                   :class="{ 'is-playing': isTrackPlaying(track) }"
-                  @click.stop="handleTrackPlayClick(track, selectedArtist.tracks)"
+                  @click.stop="handleTrackPlayClick(track, album.tracks)"
                   :title="isTrackPlaying(track) ? t('common.pause') : t('common.play')"
                 >
                   <Pause v-if="isTrackPlaying(track)" :size="12" :stroke-width="2" fill="currentColor" />

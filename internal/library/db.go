@@ -20,6 +20,7 @@ type Track struct {
 	FileName    string    `json:"fileName"`
 	Title       string    `json:"title"`
 	Artist      string    `json:"artist"`
+	AlbumArtist string    `json:"albumArtist,omitempty"`
 	Album       string    `json:"album"`
 	Year        int       `json:"year"`
 	Genre       string    `json:"genre"`
@@ -81,9 +82,10 @@ func (l *DB) migrate() error {
 		info_hash   TEXT NOT NULL,
 		file_path   TEXT NOT NULL UNIQUE,
 		file_name   TEXT NOT NULL,
-		title       TEXT DEFAULT '',
-		artist      TEXT DEFAULT '',
-		album       TEXT DEFAULT '',
+		title        TEXT DEFAULT '',
+		artist       TEXT DEFAULT '',
+		album_artist TEXT DEFAULT '',
+		album        TEXT DEFAULT '',
 		year        INTEGER DEFAULT 0,
 		genre       TEXT DEFAULT '',
 		duration_sec REAL DEFAULT 0,
@@ -121,7 +123,35 @@ func (l *DB) migrate() error {
 	CREATE INDEX IF NOT EXISTS idx_tracks_info_hash ON tracks(info_hash);
 	CREATE INDEX IF NOT EXISTS idx_tracks_artist    ON tracks(artist);
 	`
-	_, err := l.db.Exec(schema)
+	if _, err := l.db.Exec(schema); err != nil {
+		return err
+	}
+	return l.ensureAlbumArtistColumn()
+}
+
+func (l *DB) ensureAlbumArtistColumn() error {
+	rows, err := l.db.Query(`PRAGMA table_info(tracks)`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
+			return err
+		}
+		if name == "album_artist" {
+			return nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_, err = l.db.Exec(`ALTER TABLE tracks ADD COLUMN album_artist TEXT DEFAULT ''`)
 	return err
 }
 
@@ -129,15 +159,17 @@ func (l *DB) migrate() error {
 func (l *DB) AddTrack(t Track) (int64, error) {
 	res, err := l.db.Exec(`
 		INSERT INTO tracks
-			(info_hash, file_path, file_name, title, artist, album, year, genre,
+			(info_hash, file_path, file_name, title, artist, album_artist, album, year, genre,
 			 duration_sec, size_bytes, cover_path, favourite)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(file_path) DO UPDATE SET
-			title=excluded.title, artist=excluded.artist, album=excluded.album,
+			title=excluded.title, artist=excluded.artist,
+			album_artist=CASE WHEN excluded.album_artist != '' THEN excluded.album_artist ELSE tracks.album_artist END,
+			album=excluded.album,
 			year=excluded.year, genre=excluded.genre,
 			duration_sec=CASE WHEN excluded.duration_sec > 0 THEN excluded.duration_sec ELSE tracks.duration_sec END,
 			cover_path=CASE WHEN excluded.cover_path != '' THEN excluded.cover_path ELSE tracks.cover_path END`,
-		t.InfoHash, t.FilePath, t.FileName, t.Title, t.Artist, t.Album,
+		t.InfoHash, t.FilePath, t.FileName, t.Title, t.Artist, t.AlbumArtist, t.Album,
 		t.Year, t.Genre, t.DurationSec, t.SizeByes, t.CoverPath, t.Favourite,
 	)
 	if err != nil {
@@ -149,7 +181,7 @@ func (l *DB) AddTrack(t Track) (int64, error) {
 // GetAllTracks returns all tracks sorted by artist + album + title.
 func (l *DB) GetAllTracks() ([]Track, error) {
 	rows, err := l.db.Query(`
-		SELECT id, info_hash, file_path, file_name, title, artist, album,
+		SELECT id, info_hash, file_path, file_name, title, artist, album_artist, album,
 		       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
 		FROM tracks ORDER BY artist, album, title`)
 	if err != nil {
@@ -200,7 +232,7 @@ func (l *DB) SearchTracks(query string) ([]Track, error) {
 // GetFavourites returns all favourite tracks.
 func (l *DB) GetFavourites() ([]Track, error) {
 	rows, err := l.db.Query(`
-		SELECT id, info_hash, file_path, file_name, title, artist, album,
+		SELECT id, info_hash, file_path, file_name, title, artist, album_artist, album,
 		       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
 		FROM tracks WHERE favourite = 1 ORDER BY artist, title`)
 	if err != nil {
@@ -226,11 +258,11 @@ func (l *DB) DeleteTrack(trackID int64) error {
 // GetTrack returns a track by its ID.
 func (l *DB) GetTrack(trackID int64) (*Track, error) {
 	row := l.db.QueryRow(`
-		SELECT id, info_hash, file_path, file_name, title, artist, album,
+		SELECT id, info_hash, file_path, file_name, title, artist, album_artist, album,
 		       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
 		FROM tracks WHERE id = ?`, trackID)
 	t := &Track{}
-	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
+	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.AlbumArtist, &t.Album,
 		&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
 	if err != nil {
 		return nil, err
@@ -242,16 +274,16 @@ func (l *DB) GetTrack(trackID int64) (*Track, error) {
 func (l *DB) GetTrackByPath(filePath string) (*Track, error) {
 	cleaned := filepath.Clean(strings.TrimSpace(filePath))
 	const query = `
-		SELECT id, info_hash, file_path, file_name, title, artist, album,
+		SELECT id, info_hash, file_path, file_name, title, artist, album_artist, album,
 		       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
 		FROM tracks WHERE `
 	row := l.db.QueryRow(query+`file_path = ?`, cleaned)
 	t := &Track{}
-	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
+	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.AlbumArtist, &t.Album,
 		&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
 	if err == sql.ErrNoRows {
 		row = l.db.QueryRow(query+`LOWER(file_path) = LOWER(?) LIMIT 1`, cleaned)
-		err = row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
+		err = row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.AlbumArtist, &t.Album,
 			&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
 	}
 	if err != nil {
@@ -277,11 +309,11 @@ func (l *DB) HasTrack(infoHash, filePath string) bool {
 // FindTrackByFileName returns a track matching the given filename.
 func (l *DB) FindTrackByFileName(fileName string) (*Track, error) {
 	row := l.db.QueryRow(`
-		SELECT id, info_hash, file_path, file_name, title, artist, album,
+		SELECT id, info_hash, file_path, file_name, title, artist, album_artist, album,
 		       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
 		FROM tracks WHERE file_name = ? LIMIT 1`, fileName)
 	t := &Track{}
-	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
+	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.AlbumArtist, &t.Album,
 		&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
 	if err != nil {
 		return nil, err
@@ -304,6 +336,12 @@ func (l *DB) UpdateTrackDurationByPath(filePath string, durationSec float64) err
 // UpdateTrackCover updates cover_path for a track.
 func (l *DB) UpdateTrackCover(id int64, coverPath string) error {
 	_, err := l.db.Exec(`UPDATE tracks SET cover_path = ? WHERE id = ?`, coverPath, id)
+	return err
+}
+
+// UpdateTrackAlbumArtist updates album_artist for a track.
+func (l *DB) UpdateTrackAlbumArtist(id int64, albumArtist string) error {
+	_, err := l.db.Exec(`UPDATE tracks SET album_artist = ? WHERE id = ?`, albumArtist, id)
 	return err
 }
 
@@ -372,7 +410,7 @@ func (l *DB) GetPlaylistsForTrack(trackID int64) ([]int64, error) {
 // GetPlaylistTracks returns all tracks in a playlist ordered by position.
 func (l *DB) GetPlaylistTracks(playlistID int64) ([]Track, error) {
 	rows, err := l.db.Query(`
-		SELECT t.id, t.info_hash, t.file_path, t.file_name, t.title, t.artist, t.album,
+		SELECT t.id, t.info_hash, t.file_path, t.file_name, t.title, t.artist, t.album_artist, t.album,
 		       t.year, t.genre, t.duration_sec, t.size_bytes, t.cover_path, t.favourite, t.added_at
 		FROM tracks t
 		JOIN playlist_tracks pt ON pt.track_id = t.id
@@ -461,14 +499,14 @@ func (l *DB) FindTrackByTitleArtist(title, artist string) (*Track, error) {
 	var row *sql.Row
 	if title != "" && artist != "" {
 		row = l.db.QueryRow(`
-			SELECT id, info_hash, file_path, file_name, title, artist, album,
+			SELECT id, info_hash, file_path, file_name, title, artist, album_artist, album,
 			       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
 			FROM tracks
 			WHERE LOWER(title) = LOWER(?) AND LOWER(artist) = LOWER(?)
 			LIMIT 1`, title, artist)
 	} else if title != "" {
 		row = l.db.QueryRow(`
-			SELECT id, info_hash, file_path, file_name, title, artist, album,
+			SELECT id, info_hash, file_path, file_name, title, artist, album_artist, album,
 			       year, genre, duration_sec, size_bytes, cover_path, favourite, added_at
 			FROM tracks
 			WHERE LOWER(title) = LOWER(?) OR LOWER(file_name) LIKE LOWER(?)
@@ -478,7 +516,7 @@ func (l *DB) FindTrackByTitleArtist(title, artist string) (*Track, error) {
 		return nil, sql.ErrNoRows
 	}
 	t := &Track{}
-	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.Album,
+	err := row.Scan(&t.ID, &t.InfoHash, &t.FilePath, &t.FileName, &t.Title, &t.Artist, &t.AlbumArtist, &t.Album,
 		&t.Year, &t.Genre, &t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt)
 	if err != nil {
 		return nil, err
@@ -692,7 +730,7 @@ func scanTracks(rows *sql.Rows) ([]Track, error) {
 		var t Track
 		err := rows.Scan(
 			&t.ID, &t.InfoHash, &t.FilePath, &t.FileName,
-			&t.Title, &t.Artist, &t.Album, &t.Year, &t.Genre,
+			&t.Title, &t.Artist, &t.AlbumArtist, &t.Album, &t.Year, &t.Genre,
 			&t.DurationSec, &t.SizeByes, &t.CoverPath, &t.Favourite, &t.AddedAt,
 		)
 		if err != nil {

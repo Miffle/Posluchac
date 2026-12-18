@@ -138,6 +138,7 @@ export namespace library {
 	    fileName: string;
 	    title: string;
 	    artist: string;
+	    albumArtist?: string;
 	    album: string;
 	    year: number;
 	    genre: string;
@@ -160,6 +161,7 @@ export namespace library {
 	        this.fileName = source["fileName"];
 	        this.title = source["title"];
 	        this.artist = source["artist"];
+	        this.albumArtist = source["albumArtist"];
 	        this.album = source["album"];
 	        this.year = source["year"];
 	        this.genre = source["genre"];

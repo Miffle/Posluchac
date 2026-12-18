@@ -144,6 +144,14 @@ func (a *App) ScanLibrary() (int, error) {
 					}
 				}
 
+				// Backfill missing album_artist from audio tags
+				if t.AlbumArtist == "" {
+					if tags, tagErr := metadata.ReadFile(t.FilePath); tagErr == nil && tags != nil && tags.AlbumArtist != "" {
+						t.AlbumArtist = tags.AlbumArtist
+						_ = a.library.UpdateTrackAlbumArtist(t.ID, tags.AlbumArtist)
+					}
+				}
+
 				existingByPath[t.FilePath] = &t
 			}
 		}
@@ -210,6 +218,7 @@ func (a *App) ScanLibrary() (int, error) {
 				FileName:    fileName,
 				Title:       title,
 				Artist:      artist,
+				AlbumArtist: tags.AlbumArtist,
 				Album:       album,
 				Year:        year,
 				Genre:       tags.Genre,
