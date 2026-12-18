@@ -22,6 +22,7 @@ import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
 import { GetLyrics } from '../../wailsjs/go/main/App'
 import { parseLRC, type LyricLine } from '../utils/lrc'
+import { useSeekScrub } from '../utils/useSeekScrub'
 
 const player = usePlayerStore()
 const dialog = useDialogStore()
@@ -271,23 +272,19 @@ function formatTime(sec: number): string {
   return `${m}:${secRemaining.toString().padStart(2, '0')}`
 }
 
-const progress = computed(() => {
-  if (!s.value.durationSec) return 0
-  return Math.min(100, Math.max(0, (s.value.positionSec / s.value.durationSec) * 100))
+const {
+  isScrubbing,
+  displayPositionSec,
+  progressPercent: progress,
+  onSeekPointerDown,
+} = useSeekScrub({
+  barSelector: '.fs-progress-bar',
+  getDuration: () => s.value.durationSec || 0,
+  getPosition: () => s.value.positionSec || 0,
+  onCommitSeek: (sec) => {
+    player.seek(sec)
+  },
 })
-
-function onSeekClick(e: MouseEvent) {
-  if (!s.value.durationSec) return
-  const container = e.currentTarget as HTMLElement
-  const bar = container.querySelector('.fs-progress-bar') as HTMLElement
-  if (!bar) return
-  const rect = bar.getBoundingClientRect()
-  let clickX = e.clientX - rect.left
-  if (clickX < 0) clickX = 0
-  if (clickX > rect.width) clickX = rect.width
-  const ratio = clickX / rect.width
-  player.seek(ratio * s.value.durationSec)
-}
 
 function seekToLine(time: number) {
   isUserScrolled.value = false
@@ -526,8 +523,12 @@ onUnmounted(() => {
       <!-- Bottom controls bar (with volume slider) -->
       <footer class="fs-controls-section">
         <!-- Progress bar -->
-        <div class="fs-timeline-container" @click="onSeekClick">
-          <span class="fs-time fs-time-curr">{{ formatTime(s.positionSec) }}</span>
+        <div
+          class="fs-timeline-container"
+          :class="{ 'is-scrubbing': isScrubbing }"
+          @pointerdown="onSeekPointerDown"
+        >
+          <span class="fs-time fs-time-curr">{{ formatTime(displayPositionSec) }}</span>
           <div class="fs-progress-bar">
             <div class="fs-progress-fill" :style="{ width: progress + '%' }">
               <div class="fs-progress-handle"></div>
@@ -1115,6 +1116,8 @@ onUnmounted(() => {
   width: 100%;
   cursor: pointer;
   padding: 6px 0;
+  user-select: none;
+  touch-action: none;
 }
 
 .fs-time {
@@ -1137,7 +1140,8 @@ onUnmounted(() => {
   transition: height 0.15s ease;
 }
 
-.fs-timeline-container:hover .fs-progress-bar {
+.fs-timeline-container:hover .fs-progress-bar,
+.fs-timeline-container.is-scrubbing .fs-progress-bar {
   height: 8px;
 }
 
@@ -1147,6 +1151,10 @@ onUnmounted(() => {
   border-radius: 4px;
   position: relative;
   transition: width 0.1s linear;
+}
+
+.fs-timeline-container.is-scrubbing .fs-progress-fill {
+  transition: none;
 }
 
 .fs-progress-handle {
@@ -1160,9 +1168,11 @@ onUnmounted(() => {
   transform: translateY(-50%) scale(0);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   transition: transform 0.15s ease;
+  pointer-events: none;
 }
 
-.fs-timeline-container:hover .fs-progress-handle {
+.fs-timeline-container:hover .fs-progress-handle,
+.fs-timeline-container.is-scrubbing .fs-progress-handle {
   transform: translateY(-50%) scale(1);
 }
 

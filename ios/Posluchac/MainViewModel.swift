@@ -426,6 +426,14 @@ final class MainViewModel: ObservableObject {
 
     // MARK: - Auto-Updater (GitHub Releases .ipa)
 
+    static var currentAppVersion: String {
+        if let v = Bundle.main.infoDictionary?["PosluchacAppVersion"] as? String,
+           !v.isEmpty, !v.hasPrefix("$(") {
+            return v
+        }
+        return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.8.2"
+    }
+
     func checkForUpdates(manual: Bool = false) async {
         if isCheckingUpdates { return }
         isCheckingUpdates = true
@@ -449,7 +457,7 @@ final class MainViewModel: ObservableObject {
                 let list = try JSONDecoder().decode([GitHubRelease].self, from: data)
                 guard let first = list.first(where: { !($0.draft ?? false) }) else {
                     if manual {
-                        let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.2"
+                        let currentVersion = Self.currentAppVersion
                         statusBanner = s.latestVersionMsg(currentVersion)
                     }
                     return
@@ -459,7 +467,7 @@ final class MainViewModel: ObservableObject {
                 release = try JSONDecoder().decode(GitHubRelease.self, from: data)
             }
             let remoteVersion = release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-            let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.7.2"
+            let currentVersion = Self.currentAppVersion
             guard isVersionNewer(remoteVersion, than: currentVersion) else {
                 if manual {
                     statusBanner = s.latestVersionMsg(currentVersion)
@@ -557,15 +565,49 @@ final class MainViewModel: ObservableObject {
     }
 
     private func isVersionNewer(_ remote: String, than current: String) -> Bool {
-        let rParts = remote.split(separator: ".").compactMap { Int($0) }
-        let cParts = current.split(separator: ".").compactMap { Int($0) }
+        let rClean = remote.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+        let cClean = current.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+
+        let rSplit = rClean.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        let cSplit = cClean.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+
+        let rParts = String(rSplit[0]).split(separator: ".").map { Int($0) ?? 0 }
+        let cParts = String(cSplit[0]).split(separator: ".").map { Int($0) ?? 0 }
         let count = max(rParts.count, cParts.count)
         for i in 0..<count {
             let r = i < rParts.count ? rParts[i] : 0
             let c = i < cParts.count ? cParts[i] : 0
             if r != c { return r > c }
         }
+
+        let rPre = rSplit.count > 1 ? String(rSplit[1]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let cPre = cSplit.count > 1 ? String(cSplit[1]).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        if rPre.isEmpty && !cPre.isEmpty { return true }
+        if !rPre.isEmpty && cPre.isEmpty { return false }
+        if !rPre.isEmpty && !cPre.isEmpty {
+            return comparePrerelease(rPre, cPre) > 0
+        }
         return false
+    }
+
+    private func comparePrerelease(_ a: String, _ b: String) -> Int {
+        let aParts = a.lowercased().split(separator: ".")
+        let bParts = b.lowercased().split(separator: ".")
+        let count = max(aParts.count, bParts.count)
+        for i in 0..<count {
+            if i >= aParts.count { return -1 }
+            if i >= bParts.count { return 1 }
+            let ap = String(aParts[i])
+            let bp = String(bParts[i])
+            if let ai = Int(ap), let bi = Int(bp) {
+                if ai != bi { return ai > bi ? 1 : -1 }
+            } else if ap != bp {
+                return ap > bp ? 1 : -1
+            }
+        }
+        return 0
     }
 
     func handleShareDeepLink(_ url: URL) async {

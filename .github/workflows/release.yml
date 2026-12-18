@@ -361,7 +361,13 @@ jobs:
             export ANDROID_KEYSTORE_PATH="$PWD/release.keystore.jks"
           fi
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          GRADLE_ARGS=""
+          if [ "${{ needs.prepare-release.outputs.is_prerelease }}" = "true" ]; then
+            CLEAN_TAG="${{ needs.prepare-release.outputs.tag }}"
+            CLEAN_TAG="${CLEAN_TAG#v}"
+            GRADLE_ARGS="-PposluchacVersionName=$CLEAN_TAG"
+          fi
+          ./gradlew assembleRelease --no-daemon $GRADLE_ARGS
           rm -f release.keystore.jks
 
       - name: Prepare Android Release Assets
@@ -421,6 +427,12 @@ jobs:
         run: |
           cd ios
           xcodegen generate
+          EXTRA_ARGS=""
+          if [ "${{ needs.prepare-release.outputs.is_prerelease }}" = "true" ]; then
+            CLEAN_TAG="${{ needs.prepare-release.outputs.tag }}"
+            CLEAN_TAG="${CLEAN_TAG#v}"
+            EXTRA_ARGS="POSLUCHAC_APP_VERSION=$CLEAN_TAG"
+          fi
           xcodebuild -project Posluchac.xcodeproj \
             -scheme Posluchac \
             -configuration Release \
@@ -429,6 +441,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            $EXTRA_ARGS \
             build
 
       - name: Package Unsigned IPA

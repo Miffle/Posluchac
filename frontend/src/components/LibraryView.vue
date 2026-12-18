@@ -11,6 +11,7 @@ import {
   Disc3,
   Tag,
   ListPlus,
+  ListEnd,
   Trash2,
   Share2,
   Search as SearchIcon
@@ -28,6 +29,7 @@ import { usePlayerStore } from '../store/player'
 import { usePlaylistsStore } from '../store/playlists'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
+import { enqueueTrackWithToast } from '../utils/queue'
 import AddToPlaylistModal from './AddToPlaylistModal.vue'
 import EditMetadataModal from './EditMetadataModal.vue'
 
@@ -133,6 +135,21 @@ watch(() => props.active, (isActive) => {
   }
 })
 
+watch(() => player.favouriteRevision, () => {
+  if (tab.value === 'favourites') {
+    loadTracks()
+    return
+  }
+  const activePath = player.status.track?.filePath
+  if (!activePath) return
+  const matched = tracks.value.find(tr => tr.filePath === activePath || tr.filePath.endsWith(activePath))
+  if (matched) {
+    matched.favourite = player.isCurrentFavourite
+  } else if (player.isCurrentFavourite) {
+    loadTracks()
+  }
+})
+
 async function loadTracks() {
   loading.value = true
   try {
@@ -201,6 +218,7 @@ onMounted(async () => {
 async function toggleFav(track: Track) {
   await ToggleFavourite(track.id)
   track.favourite = !track.favourite
+  player.syncFavouriteForTrack(track.filePath, track.favourite)
 }
 
 async function shareTrack(track: Track) {
@@ -213,6 +231,18 @@ async function shareTrack(track: Track) {
   } catch (err: any) {
     dialog.toast(err?.message || String(err), 'error')
   }
+}
+
+function addTrackToQueue(track: Track) {
+  enqueueTrackWithToast(player, dialog, t, {
+    infoHash: track.infoHash,
+    filePath: track.filePath,
+    fileName: track.fileName,
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    coverPath: track.coverPath
+  })
 }
 
 function playTrackInQueue(track: Track, list?: Track[]) {
@@ -559,6 +589,9 @@ watch(filteredArtists, (newArtists) => {
                   <button class="action-btn edit-btn" @click.stop="openEditMetadata(track)" :title="t('library.editMetadata')">
                     <Tag :size="14" :stroke-width="1.8" />
                   </button>
+                  <button class="action-btn queue-btn" @click.stop="addTrackToQueue(track)" :title="t('player.addToQueue')">
+                    <ListEnd :size="15" :stroke-width="1.8" />
+                  </button>
                   <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">
                     <ListPlus :size="15" :stroke-width="1.8" />
                   </button>
@@ -641,6 +674,9 @@ watch(filteredArtists, (newArtists) => {
             </button>
             <button class="action-btn edit-btn" @click.stop="openEditMetadata(track)" :title="t('library.editMetadata')">
               <Tag :size="14" :stroke-width="1.8" />
+            </button>
+            <button class="action-btn queue-btn" @click.stop="addTrackToQueue(track)" :title="t('player.addToQueue')">
+              <ListEnd :size="15" :stroke-width="1.8" />
             </button>
             <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">
               <ListPlus :size="15" :stroke-width="1.8" />

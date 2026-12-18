@@ -12,7 +12,8 @@ import {
   Info,
   ExternalLink,
   Trash2,
-  Check
+  Check,
+  ArrowUpRight
 } from 'lucide-vue-next'
 import { useSettingsStore, type Language, type LibraryFolder } from '../store/settings'
 import { useUpdaterStore } from '../store/updater'
@@ -415,6 +416,15 @@ async function handleToggleBetaUpdates(enabled: boolean) {
         <div class="updater-error-box" v-if="updater.error">
           {{ updater.error }}
         </div>
+        <button
+          v-if="updater.updateInfo?.hasUpdate"
+          class="update-available-banner"
+          @click="updater.showModal = true"
+        >
+          <span class="update-banner-dot"></span>
+          <span class="update-banner-text">{{ t('nav.newVersion') }} v{{ updater.updateInfo.latestVersion }}</span>
+          <ArrowUpRight :size="15" :stroke-width="2" />
+        </button>
       </section>
     </div>
   </div>
@@ -1077,6 +1087,40 @@ input:checked + .slider:before {
   font-size: 12px;
   color: var(--text2);
   line-height: 1.45;
+}
+
+.update-available-banner {
+  margin-top: 12px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.update-available-banner:hover {
+  background: var(--accent-soft-hover);
+  border-color: var(--accent);
+}
+
+.update-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.update-banner-text {
+  flex: 1;
+  text-align: left;
 }
 
 </style>

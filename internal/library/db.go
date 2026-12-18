@@ -113,6 +113,11 @@ func (l *DB) migrate() error {
 		added_at   DATETIME DEFAULT CURRENT_TIMESTAMP
 	);
 
+	CREATE TABLE IF NOT EXISTS app_settings (
+		key   TEXT PRIMARY KEY,
+		value TEXT DEFAULT ''
+	);
+
 	CREATE INDEX IF NOT EXISTS idx_tracks_info_hash ON tracks(info_hash);
 	CREATE INDEX IF NOT EXISTS idx_tracks_artist    ON tracks(artist);
 	`

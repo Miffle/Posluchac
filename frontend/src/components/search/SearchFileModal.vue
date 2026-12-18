@@ -11,12 +11,14 @@ import {
   Music,
   FileText,
   Play,
+  ListEnd,
   Download
 } from 'lucide-vue-next'
 import { useDownloadsStore, type TorrentFile } from '../../store/downloads'
 import { usePlayerStore, type QueueTrack } from '../../store/player'
 import { useDialogStore } from '../../store/dialog'
 import { useI18n } from '../../i18n'
+import { enqueueTrackWithToast } from '../../utils/queue'
 
 export interface FolderGroup {
   key: string
@@ -330,6 +332,14 @@ async function confirmDownloadAll() {
   }
 }
 
+function enqueueFile(file: TorrentFile) {
+  enqueueTrackWithToast(playerStore, dialog, t, {
+    infoHash: props.infoHash,
+    filePath: file.path,
+    fileName: file.name,
+  })
+}
+
 async function streamTrack(file: TorrentFile) {
   if (streamingPath.value === file.path) return
   const currentHash = props.infoHash
@@ -495,18 +505,26 @@ function formatBytes(bytes: number) {
                     </div>
                   </div>
                   <div class="file-row-size">{{ formatBytes(f.size) }}</div>
-                  <button
-                    v-if="isAudio(f.name)"
-                    class="btn btn-ghost btn-xs stream-btn"
-                    :class="{ 'stream-btn-loading': streamingPath === f.path }"
-                    :disabled="streamingPath !== ''"
-                    @click="streamTrack(f)"
-                    :title="t('search.listenDirectly')"
-                  >
-                    <Loader2 v-if="streamingPath === f.path" :size="12" :stroke-width="2" class="spin-icon" />
-                    <Play v-else :size="12" :stroke-width="2" fill="currentColor" />
-                    <span>{{ streamingPath === f.path ? t('search.buffering') : t('search.listenBtn') }}</span>
-                  </button>
+                  <div v-if="isAudio(f.name)" class="file-row-actions">
+                    <button
+                      class="btn btn-ghost btn-xs stream-btn"
+                      :class="{ 'stream-btn-loading': streamingPath === f.path }"
+                      :disabled="streamingPath !== ''"
+                      @click="streamTrack(f)"
+                      :title="t('search.listenDirectly')"
+                    >
+                      <Loader2 v-if="streamingPath === f.path" :size="12" :stroke-width="2" class="spin-icon" />
+                      <Play v-else :size="12" :stroke-width="2" fill="currentColor" />
+                      <span>{{ streamingPath === f.path ? t('search.buffering') : t('search.listenBtn') }}</span>
+                    </button>
+                    <button
+                      class="btn btn-ghost btn-xs enqueue-btn"
+                      @click="enqueueFile(f)"
+                      :title="t('player.addToQueue')"
+                    >
+                      <ListEnd :size="13" :stroke-width="1.9" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -746,6 +764,22 @@ function formatBytes(bytes: number) {
 .file-row-name { font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 7px; }
 .music-icon { color: var(--text3); flex-shrink: 0; }
 .file-row-size { font-size: 11.5px; font-family: var(--font-mono); color: var(--text3); white-space: nowrap; }
+.file-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.enqueue-btn {
+  padding: 4px 7px;
+  color: var(--text2);
+}
+
+.enqueue-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
 .stream-btn { color: var(--accent); }
 .stream-btn:hover { background: var(--surface2); }
 .stream-btn-loading { opacity: 0.8; color: var(--warning) !important; cursor: wait; }
