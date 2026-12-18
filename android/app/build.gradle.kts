@@ -14,7 +14,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = 10802
-        versionName = "1.8.2"
+        versionName = (project.findProperty("posluchacVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.8.2"
     }
 
     signingConfigs {

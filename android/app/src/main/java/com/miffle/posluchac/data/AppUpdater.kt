@@ -183,9 +183,12 @@ object AppUpdater {
         return true
     }
 
-    private fun isNewerVersion(latest: String, current: String): Boolean {
-        val lParts = latest.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
-        val cParts = current.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+    internal fun isNewerVersion(latest: String, current: String): Boolean {
+        val lClean = latest.trim().trimStart('v', 'V')
+        val cClean = current.trim().trimStart('v', 'V')
+
+        val lParts = lClean.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+        val cParts = cClean.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
         val maxLen = maxOf(lParts.size, cParts.size)
         for (i in 0 until maxLen) {
             val l = lParts.getOrElse(i) { 0 }
@@ -193,6 +196,34 @@ object AppUpdater {
             if (l > c) return true
             if (l < c) return false
         }
+
+        val lPre = lClean.substringAfter('-', "").trim()
+        val cPre = cClean.substringAfter('-', "").trim()
+        if (lPre.isEmpty() && cPre.isNotEmpty()) return true
+        if (lPre.isNotEmpty() && cPre.isEmpty()) return false
+        if (lPre.isNotEmpty() && cPre.isNotEmpty()) {
+            return comparePrerelease(lPre, cPre) > 0
+        }
         return false
+    }
+
+    private fun comparePrerelease(a: String, b: String): Int {
+        val aParts = a.lowercase().split('.')
+        val bParts = b.lowercase().split('.')
+        val maxLen = maxOf(aParts.size, bParts.size)
+        for (i in 0 until maxLen) {
+            if (i >= aParts.size) return -1
+            if (i >= bParts.size) return 1
+            val ap = aParts[i]
+            val bp = bParts[i]
+            val ai = ap.toIntOrNull()
+            val bi = bp.toIntOrNull()
+            if (ai != null && bi != null) {
+                if (ai != bi) return ai.compareTo(bi)
+            } else if (ap != bp) {
+                return ap.compareTo(bp)
+            }
+        }
+        return 0
     }
 }
