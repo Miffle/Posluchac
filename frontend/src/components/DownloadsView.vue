@@ -376,8 +376,9 @@ async function onDeleteTorrent(d: any) {
               <button
                 v-if="isPlayableAudio(f.name)"
                 class="ctrl-mini"
+                :class="{ 'in-queue': player.isInQueue(f.path) }"
                 @click="enqueueTorrentFile(d.infoHash, f)"
-                :title="t('player.addToQueue')"
+                :title="player.isInQueue(f.path) ? t('player.inQueue') : t('player.addToQueue')"
               >
                 <ListEnd :size="12" :stroke-width="2" />
               </button>
@@ -580,6 +581,7 @@ async function onDeleteTorrent(d: any) {
   transition: all 0.12s ease;
 }
 .ctrl-mini:hover { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.ctrl-mini.in-queue { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
 
 .ctrl-mini.btn-add {
   background: var(--accent-soft);

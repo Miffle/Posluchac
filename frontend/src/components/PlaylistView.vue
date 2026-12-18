@@ -5,6 +5,7 @@ import {
   Upload,
   ListMusic,
   ListEnd,
+  ListStart,
   X,
   Plus,
   Tag,
@@ -18,7 +19,7 @@ import { usePlaylistsStore, Playlist, PlaylistTrack } from '../store/playlists'
 import { usePlayerStore } from '../store/player'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
-import { enqueueTrackWithToast } from '../utils/queue'
+import { enqueueTrackWithToast, playNextWithToast } from '../utils/queue'
 import EditMetadataModal from './EditMetadataModal.vue'
 
 const playlistsStore = usePlaylistsStore()
@@ -131,6 +132,18 @@ function isTrackPlaying(t: PlaylistTrack): boolean {
 
 function addTrackToQueue(tItem: PlaylistTrack) {
   enqueueTrackWithToast(player, dialog, t, {
+    infoHash: tItem.infoHash,
+    filePath: tItem.filePath,
+    fileName: tItem.fileName,
+    title: tItem.title,
+    artist: tItem.artist,
+    album: tItem.album,
+    coverPath: tItem.coverPath
+  })
+}
+
+function playTrackNextInQueue(tItem: PlaylistTrack) {
+  playNextWithToast(player, dialog, t, {
     infoHash: tItem.infoHash,
     filePath: tItem.filePath,
     fileName: tItem.fileName,
@@ -267,8 +280,16 @@ onMounted(async () => {
               <div class="track-actions">
                 <button
                   class="edit-btn"
+                  @click.stop="playTrackNextInQueue(track)"
+                  :title="t('player.playNextInQueue')"
+                >
+                  <ListStart :size="15" :stroke-width="1.8" />
+                </button>
+                <button
+                  class="edit-btn"
+                  :class="{ 'in-queue': player.isInQueue(track.filePath) }"
                   @click.stop="addTrackToQueue(track)"
-                  :title="t('player.addToQueue')"
+                  :title="player.isInQueue(track.filePath) ? t('player.inQueue') : t('player.addToQueue')"
                 >
                   <ListEnd :size="15" :stroke-width="1.8" />
                 </button>
@@ -514,6 +535,7 @@ h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
 }
 .track-row:hover .edit-btn { opacity: 0.8; }
 .edit-btn:hover { opacity: 1 !important; color: var(--text); background: var(--surface2); }
+.edit-btn.in-queue { opacity: 0.9 !important; color: var(--accent); }
 
 .del-btn {
   opacity: 0; padding: 5px; border-radius: 5px;

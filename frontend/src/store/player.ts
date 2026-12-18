@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { GetStatus, Pause, Stop, SeekTo, SetVolume, GetSavedVolume, PlayTrack, RestoreTrack, IsCurrentTrackSaved, SaveCurrentStreamedTrack, IsCurrentTrackFavourite, ToggleCurrentTrackFavourite, ConsumePendingDeepLink, BuildShareLink } from '../../wailsjs/go/main/App'
+import { GetStatus, Pause, Stop, SeekTo, SetVolume, GetSavedVolume, PlayTrack, RestoreTrack, PrebufferTrack, IsCurrentTrackSaved, SaveCurrentStreamedTrack, IsCurrentTrackFavourite, ToggleCurrentTrackFavourite, ConsumePendingDeepLink, BuildShareLink } from '../../wailsjs/go/main/App'
 import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { useDialogStore } from './dialog'
 
@@ -306,6 +306,10 @@ export const usePlayerStore = defineStore('player', () => {
         checkIfCurrentSaved()
         checkIfCurrentFavourite()
         savePlaybackSession()
+        const nextUp = upNextTracks.value[0]
+        if (nextUp && nextUp.infoHash && nextUp.infoHash !== 'local' && nextUp.filePath) {
+          void PrebufferTrack(nextUp.infoHash, nextUp.filePath).catch(() => {})
+        }
       } else if (s.state === 'playing' || s.state === 'paused') {
         sessionSaveTick++
         if (sessionSaveTick >= 4) {
@@ -675,6 +679,10 @@ export const usePlayerStore = defineStore('player', () => {
     return queueDisplayItems.value.filter(i => i.state === 'upcoming').map(i => i.track)
   })
 
+  function isInQueue(filePath: string): boolean {
+    return playlist.value.some(t => t.filePath === filePath)
+  }
+
   function addToQueue(track: QueueTrack): boolean {
     if (playlist.value.length === 0 || currentIndex.value < 0) {
       void play(track.infoHash, track.filePath, [track])
@@ -687,6 +695,81 @@ export const usePlayerStore = defineStore('player', () => {
     }
     savePlaybackSession()
     return true
+  }
+
+  function playNextInQueue(track: QueueTrack): boolean {
+    if (playlist.value.length === 0 || currentIndex.value < 0) {
+      void play(track.infoHash, track.filePath, [track])
+      return true
+    }
+    const cur = playlist.value[currentIndex.value]
+    if (cur && cur.filePath === track.filePath) {
+      return false
+    }
+    const existingIdx = playlist.value.findIndex(t => t.filePath === track.filePath)
+    if (existingIdx !== -1) {
+      if (isShuffled.value) {
+        shuffleHistory.value = shuffleHistory.value.filter(i => i !== existingIdx)
+        unplayedIndices.value = unplayedIndices.value.filter(i => i !== existingIdx)
+        unplayedIndices.value.unshift(existingIdx)
+      } else {
+        const targetIdx = existingIdx < currentIndex.value ? currentIndex.value : currentIndex.value + 1
+        const [moved] = playlist.value.splice(existingIdx, 1)
+        const insertAt = Math.min(playlist.value.length, targetIdx)
+        playlist.value.splice(insertAt, 0, moved)
+        if (existingIdx < currentIndex.value) {
+          currentIndex.value--
+        }
+      }
+      savePlaybackSession()
+      return true
+    }
+    const insertIdx = Math.min(playlist.value.length, currentIndex.value + 1)
+    playlist.value.splice(insertIdx, 0, track)
+    if (isShuffled.value) {
+      shuffleHistory.value = shuffleHistory.value.map(i => (i >= insertIdx ? i + 1 : i))
+      unplayedIndices.value = unplayedIndices.value.map(i => (i >= insertIdx ? i + 1 : i))
+      unplayedIndices.value.unshift(insertIdx)
+    }
+    savePlaybackSession()
+    return true
+  }
+
+  function removeFromQueue(playlistIndex: number) {
+    if (playlistIndex < 0 || playlistIndex >= playlist.value.length) return
+    if (playlistIndex === currentIndex.value) return
+    playlist.value.splice(playlistIndex, 1)
+    if (playlistIndex < currentIndex.value) {
+      currentIndex.value--
+    }
+    if (isShuffled.value) {
+      shuffleHistory.value = shuffleHistory.value
+        .filter(i => i !== playlistIndex)
+        .map(i => (i > playlistIndex ? i - 1 : i))
+      unplayedIndices.value = unplayedIndices.value
+        .filter(i => i !== playlistIndex)
+        .map(i => (i > playlistIndex ? i - 1 : i))
+    }
+    savePlaybackSession()
+  }
+
+  function clearQueue() {
+    if (currentIndex.value >= 0 && currentIndex.value < playlist.value.length) {
+      const cur = playlist.value[currentIndex.value]
+      playlist.value = [cur]
+      currentIndex.value = 0
+      unplayedIndices.value = []
+      shuffleHistory.value = []
+      savePlaybackSession()
+    } else {
+      playlist.value = []
+      currentIndex.value = -1
+      unplayedIndices.value = []
+      shuffleHistory.value = []
+      try {
+        localStorage.removeItem(SESSION_STORAGE_KEY)
+      } catch { /* ignore */ }
+    }
   }
 
   async function jumpToQueueIndex(playlistIndex: number) {
@@ -785,7 +868,11 @@ export const usePlayerStore = defineStore('player', () => {
     currentQueueTrack,
     upNextTracks,
     queueDisplayItems,
+    isInQueue,
     addToQueue,
+    playNextInQueue,
+    removeFromQueue,
+    clearQueue,
     jumpToQueueIndex,
     moveQueueItem,
     repeatMode,

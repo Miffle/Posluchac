@@ -20,6 +20,7 @@ import {
   MicVocal,
   ListMusic,
   X,
+  Trash2,
   GripVertical,
   Share2
 } from 'lucide-vue-next'
@@ -106,6 +107,7 @@ function autoScrollQueueList(clientY: number) {
 
 function onQueuePointerDown(e: PointerEvent, idx: number, state: string) {
   if (e.button !== 0 || state === 'current') return
+  if ((e.target as HTMLElement)?.closest('.queue-remove-btn')) return
   cleanupQueueDragListeners()
   dragStartIdx = idx
   dragStartY = e.clientY
@@ -157,6 +159,11 @@ function onQueuePointerDown(e: PointerEvent, idx: number, state: string) {
     window.removeEventListener('pointerup', onUp)
     window.removeEventListener('pointercancel', onUp)
   }
+}
+
+function onClearQueue() {
+  player.clearQueue()
+  dialog.toast(t('player.toastQueueCleared'), 'info')
 }
 
 function onQueueItemClick(playlistIndex: number) {
@@ -486,9 +493,19 @@ async function handleToggleFavourite() {
       <div v-if="showQueue" class="queue-popover">
         <div class="queue-header">
           <span>{{ t('player.queueTitle') }} ({{ player.upNextTracks.length }})</span>
-          <button class="queue-close-btn" @click="showQueue = false">
-            <X :size="15" />
-          </button>
+          <div class="queue-header-actions">
+            <button
+              v-if="player.queueDisplayItems.length > 1 || (player.queueDisplayItems.length === 1 && player.queueDisplayItems[0].state !== 'current')"
+              class="queue-clear-btn"
+              @click="onClearQueue"
+              :title="t('player.clearQueue')"
+            >
+              <Trash2 :size="14" :stroke-width="1.8" />
+            </button>
+            <button class="queue-close-btn" @click="showQueue = false">
+              <X :size="15" />
+            </button>
+          </div>
         </div>
         <div v-if="!player.queueDisplayItems.length" class="queue-empty">
           {{ t('player.queueEmpty') }}
@@ -524,6 +541,14 @@ async function handleToggleFavourite() {
               <div class="queue-title">{{ item.track.title || item.track.fileName }}</div>
               <div class="queue-artist" v-if="item.track.artist">{{ item.track.artist }}</div>
             </div>
+            <button
+              v-if="item.state !== 'current'"
+              class="queue-remove-btn"
+              @click.stop="player.removeFromQueue(item.playlistIndex)"
+              :title="t('player.removeFromQueue')"
+            >
+              <X :size="13" :stroke-width="2" />
+            </button>
           </div>
         </div>
       </div>
@@ -931,17 +956,51 @@ async function handleToggleFavourite() {
   color: var(--text);
 }
 
+.queue-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.queue-clear-btn,
 .queue-close-btn {
   color: var(--text2);
   padding: 4px;
   border-radius: 6px;
   display: inline-flex;
   align-items: center;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.queue-clear-btn:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .queue-close-btn:hover {
   background: var(--surface);
   color: var(--text);
+}
+
+.queue-remove-btn {
+  opacity: 0;
+  color: var(--text3);
+  padding: 4px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.queue-item:hover .queue-remove-btn {
+  opacity: 0.75;
+}
+
+.queue-remove-btn:hover {
+  opacity: 1 !important;
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .queue-empty {

@@ -12,6 +12,7 @@ import {
   Tag,
   ListPlus,
   ListEnd,
+  ListStart,
   Trash2,
   Share2,
   Search as SearchIcon
@@ -29,7 +30,7 @@ import { usePlayerStore } from '../store/player'
 import { usePlaylistsStore } from '../store/playlists'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
-import { enqueueTrackWithToast } from '../utils/queue'
+import { enqueueTrackWithToast, playNextWithToast } from '../utils/queue'
 import AddToPlaylistModal from './AddToPlaylistModal.vue'
 import EditMetadataModal from './EditMetadataModal.vue'
 
@@ -49,7 +50,11 @@ interface Track {
   sizeBytes: number
   coverPath?: string
   favourite: boolean
+  addedAt?: string
 }
+
+type SortBy = 'default' | 'added' | 'year' | 'duration' | 'format'
+type FormatFilter = 'all' | 'lossless' | 'mp3'
 
 interface AlbumGroup {
   name: string
@@ -69,6 +74,40 @@ interface ArtistGroup {
 type Tab = 'all' | 'artists' | 'favourites'
 const tab = ref<Tab>('all')
 const tracks = ref<Track[]>([])
+const sortBy = ref<SortBy>('default')
+const formatFilter = ref<FormatFilter>('all')
+
+function getTrackExt(track: Track): string {
+  const src = track.fileName || track.filePath || ''
+  const idx = src.lastIndexOf('.')
+  return idx === -1 ? '' : src.slice(idx + 1).toLowerCase()
+}
+
+const displayedTracks = computed<Track[]>(() => {
+  let list = tracks.value
+  if (formatFilter.value === 'lossless') {
+    list = list.filter(tr => ['flac', 'wav'].includes(getTrackExt(tr)))
+  } else if (formatFilter.value === 'mp3') {
+    list = list.filter(tr => getTrackExt(tr) === 'mp3')
+  }
+  if (sortBy.value === 'default') return list
+  const copy = [...list]
+  switch (sortBy.value) {
+    case 'added':
+      copy.sort((a, b) => (b.addedAt || '').localeCompare(a.addedAt || ''))
+      break
+    case 'year':
+      copy.sort((a, b) => (b.year || 0) - (a.year || 0))
+      break
+    case 'duration':
+      copy.sort((a, b) => (b.durationSec || 0) - (a.durationSec || 0))
+      break
+    case 'format':
+      copy.sort((a, b) => getTrackExt(a).localeCompare(getTrackExt(b)))
+      break
+  }
+  return copy
+})
 const brokenCovers = ref<Record<string, boolean>>({})
 
 function hasValidCover(path?: string): boolean {
@@ -235,6 +274,18 @@ async function shareTrack(track: Track) {
 
 function addTrackToQueue(track: Track) {
   enqueueTrackWithToast(player, dialog, t, {
+    infoHash: track.infoHash,
+    filePath: track.filePath,
+    fileName: track.fileName,
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    coverPath: track.coverPath
+  })
+}
+
+function playTrackNextInQueue(track: Track) {
+  playNextWithToast(player, dialog, t, {
     infoHash: track.infoHash,
     filePath: track.filePath,
     fileName: track.fileName,
@@ -589,7 +640,15 @@ watch(filteredArtists, (newArtists) => {
                   <button class="action-btn edit-btn" @click.stop="openEditMetadata(track)" :title="t('library.editMetadata')">
                     <Tag :size="14" :stroke-width="1.8" />
                   </button>
-                  <button class="action-btn queue-btn" @click.stop="addTrackToQueue(track)" :title="t('player.addToQueue')">
+                  <button class="action-btn queue-btn" @click.stop="playTrackNextInQueue(track)" :title="t('player.playNextInQueue')">
+                    <ListStart :size="15" :stroke-width="1.8" />
+                  </button>
+                  <button
+                    class="action-btn queue-btn"
+                    :class="{ 'in-queue': player.isInQueue(track.filePath) }"
+                    @click.stop="addTrackToQueue(track)"
+                    :title="player.isInQueue(track.filePath) ? t('player.inQueue') : t('player.addToQueue')"
+                  >
                     <ListEnd :size="15" :stroke-width="1.8" />
                   </button>
                   <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">
@@ -617,26 +676,54 @@ watch(filteredArtists, (newArtists) => {
     <!-- Tab: All tracks / Favourites (flat list) -->
     <div class="all-tracks-container" v-else>
       <div class="tracks-toolbar">
-        <span class="tracks-total">{{ tracks.length }} {{ pluralTracks(tracks.length) }}</span>
-        <button class="btn btn-accent btn-sm" @click="playTrackInQueue(tracks[0])" v-if="tracks.length">
-          <Play :size="13" :stroke-width="2" fill="currentColor" />
-          <span>{{ t('library.playAll') }}</span>
-        </button>
+        <div class="toolbar-left">
+          <span class="tracks-total">{{ displayedTracks.length }} {{ pluralTracks(displayedTracks.length) }}</span>
+          <div class="format-pills">
+            <button
+              class="fmt-pill"
+              :class="{ active: formatFilter === 'all' }"
+              @click="formatFilter = 'all'"
+            >{{ t('library.filterAll') }}</button>
+            <button
+              class="fmt-pill"
+              :class="{ active: formatFilter === 'lossless' }"
+              @click="formatFilter = 'lossless'"
+            >FLAC / WAV</button>
+            <button
+              class="fmt-pill"
+              :class="{ active: formatFilter === 'mp3' }"
+              @click="formatFilter = 'mp3'"
+            >MP3</button>
+          </div>
+        </div>
+        <div class="toolbar-right">
+          <select v-model="sortBy" class="sort-select" :title="t('library.sortLabel')">
+            <option value="default">{{ t('library.sortDefault') }}</option>
+            <option value="added">{{ t('library.sortAdded') }}</option>
+            <option value="year">{{ t('library.sortYear') }}</option>
+            <option value="duration">{{ t('library.sortDuration') }}</option>
+            <option value="format">{{ t('library.sortFormat') }}</option>
+          </select>
+          <button class="btn btn-accent btn-sm" @click="playTrackInQueue(displayedTracks[0], displayedTracks)" v-if="displayedTracks.length">
+            <Play :size="13" :stroke-width="2" fill="currentColor" />
+            <span>{{ t('library.playAll') }}</span>
+          </button>
+        </div>
       </div>
 
       <div class="track-list">
         <div
           class="track-row flat-row"
-          v-for="(track, idx) in tracks"
+          v-for="(track, idx) in displayedTracks"
           :key="track.id"
-          @dblclick="handleTrackPlayClick(track)"
+          @dblclick="handleTrackPlayClick(track, displayedTracks)"
           :class="{ playing: isTrackActive(track) }"
         >
           <span class="track-num">{{ idx + 1 }}</span>
           <button
             class="play-btn"
             :class="{ 'is-playing': isTrackPlaying(track) }"
-            @click.stop="handleTrackPlayClick(track)"
+            @click.stop="handleTrackPlayClick(track, displayedTracks)"
             :title="isTrackPlaying(track) ? t('common.pause') : t('common.play')"
           >
             <Pause v-if="isTrackPlaying(track)" :size="12" :stroke-width="2" fill="currentColor" />
@@ -675,7 +762,15 @@ watch(filteredArtists, (newArtists) => {
             <button class="action-btn edit-btn" @click.stop="openEditMetadata(track)" :title="t('library.editMetadata')">
               <Tag :size="14" :stroke-width="1.8" />
             </button>
-            <button class="action-btn queue-btn" @click.stop="addTrackToQueue(track)" :title="t('player.addToQueue')">
+            <button class="action-btn queue-btn" @click.stop="playTrackNextInQueue(track)" :title="t('player.playNextInQueue')">
+              <ListStart :size="15" :stroke-width="1.8" />
+            </button>
+            <button
+              class="action-btn queue-btn"
+              :class="{ 'in-queue': player.isInQueue(track.filePath) }"
+              @click.stop="addTrackToQueue(track)"
+              :title="player.isInQueue(track.filePath) ? t('player.inQueue') : t('player.addToQueue')"
+            >
               <ListEnd :size="15" :stroke-width="1.8" />
             </button>
             <button class="action-btn playlist-btn" @click.stop="openAddToPlaylist(track)" :title="t('library.addToPlaylist')">
@@ -953,6 +1048,58 @@ watch(filteredArtists, (newArtists) => {
 }
 .track-row:hover .action-btn { opacity: 0.8; }
 .action-btn:hover { opacity: 1 !important; color: var(--text); background: var(--surface2); }
+.action-btn.in-queue { opacity: 0.9 !important; color: var(--accent); }
+
+.toolbar-left,
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.format-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fmt-pill {
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text2);
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  transition: all 0.14s ease;
+}
+
+.fmt-pill:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.fmt-pill.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.sort-select {
+  background: var(--bg2);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+
+.sort-select:focus {
+  border-color: var(--accent);
+}
 
 .del-btn {
   opacity: 0;

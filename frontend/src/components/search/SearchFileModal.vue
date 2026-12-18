@@ -519,8 +519,9 @@ function formatBytes(bytes: number) {
                     </button>
                     <button
                       class="btn btn-ghost btn-xs enqueue-btn"
+                      :class="{ 'in-queue': playerStore.isInQueue(f.path) }"
                       @click="enqueueFile(f)"
-                      :title="t('player.addToQueue')"
+                      :title="playerStore.isInQueue(f.path) ? t('player.inQueue') : t('player.addToQueue')"
                     >
                       <ListEnd :size="13" :stroke-width="1.9" />
                     </button>
@@ -778,6 +779,12 @@ function formatBytes(bytes: number) {
 .enqueue-btn:hover {
   color: var(--accent);
   border-color: var(--accent-border);
+}
+
+.enqueue-btn.in-queue {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
 }
 
 .stream-btn { color: var(--accent); }
