@@ -23,9 +23,11 @@ import (
 )
 
 const (
-	sampleRate  = beep.SampleRate(44100)
-	bufferSize  = 512
-	seekStepSec = 10 // seconds to skip forward/backward
+	sampleRate   = beep.SampleRate(44100)
+	bufferSize   = 512
+	seekStepSec  = 10 // seconds to skip forward/backward
+	fadeDuration = 35 * time.Millisecond
+	fadeSteps    = 14
 )
 
 // PlayerState represents the current state of the audio player.
@@ -70,6 +72,7 @@ type Player struct {
 	volume          float64 // 0.0 – 1.0, mapped to beep volume
 	onTrackEnded    func()
 	loadGen         uint64
+	fadeGen         uint64
 	loading         bool
 	loadingInfoHash string
 	loadingReader   io.ReadSeekCloser
@@ -207,12 +210,12 @@ func (p *Player) loadTrack(r io.ReadSeekCloser, ext string, track TrackInfo, sta
 	return nil
 }
 
-// Pause toggles pause/resume.
+// Pause toggles pause/resume with a short fade-out/fade-in to avoid clicks.
 func (p *Player) Pause() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 
 	if p.streamer == nil {
+		p.mu.Unlock()
 		return
 	}
 
@@ -222,21 +225,87 @@ func (p *Player) Pause() {
 		}
 		p.playStreamerLocked(false)
 		p.state = StatePlaying
+		p.mu.Unlock()
 		return
 	}
 
 	if p.ctrl == nil {
+		p.mu.Unlock()
 		return
 	}
 
-	speaker.Lock()
-	p.ctrl.Paused = !p.ctrl.Paused
-	speaker.Unlock()
+	ctrl := p.ctrl
+	vol := p.vol
+	targetVol := p.volume
+	targetDB := p.dbVolume()
+	targetSilent := targetVol <= 0.001
+	p.fadeGen++
+	gen := p.fadeGen
 
-	if p.ctrl.Paused {
-		p.state = StatePaused
-	} else {
+	if p.state == StatePaused {
 		p.state = StatePlaying
+		if vol == nil || targetSilent {
+			speaker.Lock()
+			ctrl.Paused = false
+			speaker.Unlock()
+			p.mu.Unlock()
+			return
+		}
+		speaker.Lock()
+		vol.Volume = -20
+		vol.Silent = true
+		ctrl.Paused = false
+		speaker.Unlock()
+		p.mu.Unlock()
+
+		p.rampVolume(gen, ctrl, vol, targetVol, targetDB, targetSilent, true)
+		return
+	}
+
+	p.state = StatePaused
+	if vol == nil || targetSilent {
+		speaker.Lock()
+		ctrl.Paused = true
+		speaker.Unlock()
+		p.mu.Unlock()
+		return
+	}
+	p.mu.Unlock()
+
+	p.rampVolume(gen, ctrl, vol, targetVol, targetDB, targetSilent, false)
+}
+
+func (p *Player) rampVolume(gen uint64, ctrl *beep.Ctrl, vol *effects.Volume, targetVol, targetDB float64, targetSilent bool, fadeIn bool) {
+	stepDur := fadeDuration / fadeSteps
+	for i := 1; i <= fadeSteps; i++ {
+		time.Sleep(stepDur)
+		var frac float64
+		if fadeIn {
+			frac = float64(i) / float64(fadeSteps)
+		} else {
+			frac = float64(fadeSteps-i) / float64(fadeSteps)
+		}
+
+		p.mu.Lock()
+		if p.fadeGen != gen || p.ctrl != ctrl || p.vol != vol {
+			p.mu.Unlock()
+			return
+		}
+		isFinal := i == fadeSteps
+		speaker.Lock()
+		if isFinal {
+			if !fadeIn {
+				ctrl.Paused = true
+			}
+			vol.Volume = targetDB
+			vol.Silent = targetSilent
+		} else {
+			v := targetVol * frac
+			vol.Volume = volumeToDB(v)
+			vol.Silent = v <= 0.001
+		}
+		speaker.Unlock()
+		p.mu.Unlock()
 	}
 }
 
@@ -311,9 +380,13 @@ func (p *Player) SetVolume(v float64) {
 		v = 1
 	}
 	p.volume = v
+	p.fadeGen++
 
 	if p.vol != nil {
 		speaker.Lock()
+		if p.state == StatePaused && p.ctrl != nil {
+			p.ctrl.Paused = true
+		}
 		p.vol.Volume = p.dbVolume()
 		p.vol.Silent = v <= 0.001
 		speaker.Unlock()
@@ -384,6 +457,7 @@ func (p *Player) PositionSec() float64 {
 
 // stopLocked stops playback. Must be called with p.mu held.
 func (p *Player) stopLocked() {
+	p.fadeGen++
 	speaker.Clear()
 	if p.streamer != nil {
 		_ = p.streamer.Close()
@@ -395,14 +469,18 @@ func (p *Player) stopLocked() {
 	p.state = StateStopped
 }
 
-// dbVolume converts a linear [0,1] volume to a beep Volume value (Base=2).
-// Perceptual audio scaling uses cubic curve (gain = volume^3) so volume behaves naturally.
-func (p *Player) dbVolume() float64 {
-	if p.volume <= 0.001 {
+func volumeToDB(v float64) float64 {
+	if v <= 0.001 {
 		return -20 // effectively silent
 	}
 	// gain = volume^3 => log2(gain) = 3 * log2(volume)
-	return 3.0 * math.Log2(p.volume)
+	return 3.0 * math.Log2(v)
+}
+
+// dbVolume converts a linear [0,1] volume to a beep Volume value (Base=2).
+// Perceptual audio scaling uses cubic curve (gain = volume^3) so volume behaves naturally.
+func (p *Player) dbVolume() float64 {
+	return volumeToDB(p.volume)
 }
 
 // decode returns a StreamSeekCloser for the given reader and file extension.
