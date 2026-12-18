@@ -178,6 +178,10 @@ export function GetProgress() {
   return window['go']['main']['App']['GetProgress']();
 }
 
+export function GetSavedVolume() {
+  return window['go']['main']['App']['GetSavedVolume']();
+}
+
 export function GetStatus() {
   return window['go']['main']['App']['GetStatus']();
 }
@@ -204,6 +208,10 @@ export function ImportPlaylist() {
 
 export function ImportTrackToLibrary(arg1, arg2) {
   return window['go']['main']['App']['ImportTrackToLibrary'](arg1, arg2);
+}
+
+export function IsCurrentTrackFavourite() {
+  return window['go']['main']['App']['IsCurrentTrackFavourite']();
 }
 
 export function IsCurrentTrackSaved() {
@@ -388,6 +396,10 @@ export function Stop() {
 
 export function SyncSources() {
   return window['go']['main']['App']['SyncSources']();
+}
+
+export function ToggleCurrentTrackFavourite() {
+  return window['go']['main']['App']['ToggleCurrentTrackFavourite']();
 }
 
 export function ToggleFavourite(arg1) {

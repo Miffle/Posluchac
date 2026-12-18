@@ -99,6 +99,8 @@ export function GetPlaylistsForTrack(arg1:number):Promise<Array<number>>;
 
 export function GetProgress():Promise<Array<torrent.DownloadProgress>>;
 
+export function GetSavedVolume():Promise<number>;
+
 export function GetStatus():Promise<audio.Status>;
 
 export function GetTorrentSpeedLimits():Promise<main.SpeedLimits>;
@@ -112,6 +114,8 @@ export function HandleDeepLink(arg1:string):Promise<void>;
 export function ImportPlaylist():Promise<library.Playlist>;
 
 export function ImportTrackToLibrary(arg1:string,arg2:string):Promise<library.Track>;
+
+export function IsCurrentTrackFavourite():Promise<boolean>;
 
 export function IsCurrentTrackSaved():Promise<boolean>;
 
@@ -204,6 +208,8 @@ export function SetVolume(arg1:number):Promise<void>;
 export function Stop():Promise<void>;
 
 export function SyncSources():Promise<void>;
+
+export function ToggleCurrentTrackFavourite():Promise<boolean>;
 
 export function ToggleFavourite(arg1:number):Promise<void>;
 

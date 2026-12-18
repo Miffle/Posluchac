@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,18 +224,65 @@ func (a *App) SeekTo(seconds float64) error {
 	return err
 }
 
-// SetVolume sets volume in [0.0, 1.0].
+// SetVolume sets volume in [0.0, 1.0] and persists it in app_settings.
 func (a *App) SetVolume(v float64) {
-	if a.player == nil {
+	if v < 0 {
+		v = 0
+	}
+	if v > 1 {
+		v = 1
+	}
+
+	a.volumeMu.Lock()
+	a.savedVolume = v
+	a.hasSavedVolume = true
+	if a.volumeSaveTimer != nil {
+		a.volumeSaveTimer.Stop()
+	}
+	a.volumeSaveTimer = time.AfterFunc(150*time.Millisecond, func() {
+		a.volumeMu.Lock()
+		vol := a.savedVolume
+		a.volumeMu.Unlock()
+		a.saveVolumeToDB(vol)
+	})
+	a.volumeMu.Unlock()
+
+	if a.player != nil {
+		a.player.SetVolume(v)
+	}
+}
+
+// GetSavedVolume returns the persisted volume in [0.0, 1.0], or -1 if not yet saved.
+func (a *App) GetSavedVolume() float64 {
+	a.volumeMu.Lock()
+	defer a.volumeMu.Unlock()
+	if !a.hasSavedVolume {
+		return -1
+	}
+	return a.savedVolume
+}
+
+func (a *App) saveVolumeToDB(v float64) {
+	if a.library == nil {
 		return
 	}
-	a.player.SetVolume(v)
+	sqlDB := a.library.SQLDB()
+	if sqlDB == nil {
+		return
+	}
+	_, _ = sqlDB.Exec(
+		`INSERT INTO app_settings (key, value) VALUES ('player_volume', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		strconv.FormatFloat(v, 'f', 4, 64),
+	)
 }
 
 // GetStatus returns the current playback status.
 func (a *App) GetStatus() audio.Status {
 	if a.player == nil {
-		return audio.Status{State: audio.StateStopped}
+		a.volumeMu.Lock()
+		vol := a.savedVolume
+		a.volumeMu.Unlock()
+		return audio.Status{State: audio.StateStopped, Volume: vol}
 	}
 	return a.player.Status()
 }
@@ -355,6 +403,76 @@ func (a *App) IsCurrentTrackSaved() bool {
 		return true
 	}
 	return false
+}
+
+func (a *App) resolveLibraryTrackForStatus(st audio.Status) *library.Track {
+	if a.library == nil || st.Track == nil {
+		return nil
+	}
+	diskPath := filepath.Clean(st.Track.FilePath)
+	if !filepath.IsAbs(diskPath) {
+		diskPath = filepath.Join(a.GetDownloadDir(), filepath.FromSlash(st.Track.FilePath))
+	}
+	if t, err := a.library.GetTrackByPath(diskPath); err == nil && t != nil {
+		return t
+	}
+	if t, err := a.library.GetTrackByPath(st.Track.FilePath); err == nil && t != nil {
+		return t
+	}
+	return nil
+}
+
+// IsCurrentTrackFavourite returns true if the current playing track is in the library and marked as favourite.
+func (a *App) IsCurrentTrackFavourite() bool {
+	if a.player == nil || a.library == nil {
+		return false
+	}
+	t := a.resolveLibraryTrackForStatus(a.player.Status())
+	return t != nil && t.Favourite
+}
+
+// ToggleCurrentTrackFavourite toggles the favourite flag for the currently playing track.
+// Streamed torrent tracks not yet in the library are saved to the library first.
+func (a *App) ToggleCurrentTrackFavourite() (bool, error) {
+	if a.player == nil {
+		return false, fmt.Errorf("audio player not initialized")
+	}
+	if a.library == nil {
+		return false, fmt.Errorf("library not initialized")
+	}
+	st := a.player.Status()
+	if st.Track == nil {
+		return false, fmt.Errorf("no track currently playing")
+	}
+
+	if t := a.resolveLibraryTrackForStatus(st); t != nil {
+		if err := a.library.ToggleFavourite(t.ID); err != nil {
+			return false, err
+		}
+		return !t.Favourite, nil
+	}
+
+	saved, err := a.SaveCurrentStreamedTrack()
+	if err != nil {
+		return false, err
+	}
+	t := a.resolveLibraryTrackForStatus(st)
+	if t == nil && saved != nil && saved.ID > 0 {
+		t, _ = a.library.GetTrack(saved.ID)
+	}
+	if t == nil && saved != nil && saved.FilePath != "" {
+		t, _ = a.library.GetTrackByPath(saved.FilePath)
+	}
+	if t == nil {
+		return false, fmt.Errorf("failed to resolve saved track")
+	}
+	if t.Favourite {
+		return true, nil
+	}
+	if err := a.library.ToggleFavourite(t.ID); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // SaveCurrentStreamedTrack completely downloads the currently streamed torrent track,

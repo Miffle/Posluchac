@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,10 @@ type App struct {
 	scanTimerMu     sync.Mutex
 	scanTimer       *time.Timer
 	scanMu          sync.Mutex
+	volumeMu        sync.Mutex
+	savedVolume     float64
+	hasSavedVolume  bool
+	volumeSaveTimer *time.Timer
 }
 
 func NewApp() *App {
@@ -86,6 +91,7 @@ func NewApp() *App {
 		lyrics:       lyrics.NewClient(),
 		discord:      discord.NewClient(""),
 		readySources: make(chan struct{}),
+		savedVolume:  0.8,
 	}
 }
 
@@ -163,11 +169,29 @@ func (a *App) startup(ctx context.Context) {
 		go a.engine.EnforceCacheLimit("")
 	}
 
+	if sqlDB != nil {
+		var volStr string
+		if volErr := sqlDB.QueryRow(`SELECT value FROM app_settings WHERE key = 'player_volume'`).Scan(&volStr); volErr == nil {
+			if v, parseErr := strconv.ParseFloat(strings.TrimSpace(volStr), 64); parseErr == nil && v >= 0 && v <= 1 {
+				a.volumeMu.Lock()
+				if !a.hasSavedVolume {
+					a.savedVolume = v
+					a.hasSavedVolume = true
+				}
+				a.volumeMu.Unlock()
+			}
+		}
+	}
+
 	a.player, err = audio.NewPlayer()
 	if err != nil {
 		logger.Error("audio", "NewPlayer failed: %v", err)
 		fmt.Println("audio player error:", err)
 	} else {
+		a.volumeMu.Lock()
+		initialVol := a.savedVolume
+		a.volumeMu.Unlock()
+		a.player.SetVolume(initialVol)
 		a.player.SetOnTrackEnded(func() {
 			if a.discord != nil {
 				a.discord.ClearActivity()
@@ -276,6 +300,21 @@ func (a *App) shutdown(_ context.Context) {
 	}
 	if a.lanServer != nil {
 		a.lanServer.Stop()
+	}
+	a.volumeMu.Lock()
+	if a.volumeSaveTimer != nil {
+		a.volumeSaveTimer.Stop()
+		a.volumeSaveTimer = nil
+	}
+	volToSave := a.savedVolume
+	shouldSaveVol := a.hasSavedVolume
+	if a.player != nil {
+		volToSave = a.player.Status().Volume
+		shouldSaveVol = true
+	}
+	a.volumeMu.Unlock()
+	if shouldSaveVol {
+		a.saveVolumeToDB(volToSave)
 	}
 	if a.player != nil {
 		a.player.Stop()
