@@ -3,6 +3,7 @@ import { onMounted, computed, ref } from 'vue'
 import {
   SlidersHorizontal,
   Globe,
+  Palette,
   Folder,
   FolderOpen,
   Library,
@@ -15,7 +16,7 @@ import {
   Check,
   ArrowUpRight
 } from 'lucide-vue-next'
-import { useSettingsStore, type Language, type LibraryFolder } from '../store/settings'
+import { useSettingsStore, ACCENT_PRESETS, type AccentTheme, type Language, type LibraryFolder } from '../store/settings'
 import { useUpdaterStore } from '../store/updater'
 import { useDialogStore } from '../store/dialog'
 import { useI18n } from '../i18n'
@@ -115,6 +116,21 @@ const languages = computed<{ id: Language; code: string; name: string; nativeNam
   { id: 'en', code: 'EN', name: t('settings.en'), nativeName: t('settings.enNative') },
 ])
 
+const accentLabels: Record<AccentTheme, string> = {
+  amber: 'settings.accentAmber',
+  rose: 'settings.accentRose',
+  sage: 'settings.accentSage',
+  slate: 'settings.accentSlate',
+  violet: 'settings.accentViolet',
+}
+
+const accents = computed(() =>
+  ACCENT_PRESETS.map(preset => ({
+    ...preset,
+    label: t(accentLabels[preset.id]),
+  }))
+)
+
 function openGithub() {
   OpenExternalURL('https://github.com/Miffle/Posluchac')
 }
@@ -169,6 +185,34 @@ async function handleToggleBetaUpdates(enabled: boolean) {
               <Check :size="16" :stroke-width="2.4" />
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- 1.5 Accent Color Section -->
+      <section class="settings-card">
+        <div class="card-header">
+          <div class="card-icon"><Palette :size="18" :stroke-width="1.8" /></div>
+          <div>
+            <h2 class="card-title">{{ t('settings.accentTitle') }}</h2>
+            <p class="card-desc">{{ t('settings.accentDesc') }}</p>
+          </div>
+        </div>
+
+        <div class="accent-row">
+          <button
+            v-for="item in accents"
+            :key="item.id"
+            type="button"
+            class="accent-pill"
+            :class="{ active: settings.accent === item.id }"
+            :aria-pressed="settings.accent === item.id"
+            @click="settings.setAccent(item.id)"
+          >
+            <span class="accent-swatch" :style="{ background: item.accent }">
+              <Check v-if="settings.accent === item.id" :size="12" :stroke-width="3" />
+            </span>
+            <span class="accent-name">{{ item.label }}</span>
+          </button>
         </div>
       </section>
 
@@ -596,6 +640,58 @@ async function handleToggleBetaUpdates(enabled: boolean) {
 .check-svg {
   width: 20px;
   height: 20px;
+}
+
+/* Accent color selector */
+.accent-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.accent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--bg3);
+  border: 1.5px solid var(--border);
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  user-select: none;
+}
+
+.accent-pill:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.accent-pill.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.accent-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-text);
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+
+.accent-name {
+  white-space: nowrap;
 }
 
 /* Storage row */

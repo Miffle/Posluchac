@@ -24,6 +24,83 @@ import {
 } from '../../wailsjs/go/main/App'
 
 export type Language = 'ru' | 'en'
+export type AccentTheme = 'amber' | 'rose' | 'sage' | 'slate' | 'violet'
+
+export interface AccentPreset {
+  id: AccentTheme
+  accent: string
+  hover: string
+  dim: string
+  soft: string
+  softHover: string
+  border: string
+}
+
+const ACCENT_STORAGE_KEY = 'posluchac_accent'
+
+export const ACCENT_PRESETS: AccentPreset[] = [
+  {
+    id: 'amber',
+    accent: '#e08a44',
+    hover: '#ec9a57',
+    dim: '#b5682a',
+    soft: 'rgba(224, 138, 68, 0.14)',
+    softHover: 'rgba(224, 138, 68, 0.22)',
+    border: 'rgba(224, 138, 68, 0.35)'
+  },
+  {
+    id: 'rose',
+    accent: '#d96b6b',
+    hover: '#e68080',
+    dim: '#b04c4c',
+    soft: 'rgba(217, 107, 107, 0.14)',
+    softHover: 'rgba(217, 107, 107, 0.22)',
+    border: 'rgba(217, 107, 107, 0.35)'
+  },
+  {
+    id: 'sage',
+    accent: '#6fa678',
+    hover: '#84b88c',
+    dim: '#518259',
+    soft: 'rgba(111, 166, 120, 0.14)',
+    softHover: 'rgba(111, 166, 120, 0.22)',
+    border: 'rgba(111, 166, 120, 0.35)'
+  },
+  {
+    id: 'slate',
+    accent: '#5f94c4',
+    hover: '#76a7d3',
+    dim: '#43719b',
+    soft: 'rgba(95, 148, 196, 0.14)',
+    softHover: 'rgba(95, 148, 196, 0.22)',
+    border: 'rgba(95, 148, 196, 0.35)'
+  },
+  {
+    id: 'violet',
+    accent: '#9a7bd6',
+    hover: '#ae93e2',
+    dim: '#7556b0',
+    soft: 'rgba(154, 123, 214, 0.14)',
+    softHover: 'rgba(154, 123, 214, 0.22)',
+    border: 'rgba(154, 123, 214, 0.35)'
+  }
+]
+
+function isValidAccent(value: string | null): value is AccentTheme {
+  return ACCENT_PRESETS.some(p => p.id === value)
+}
+
+export function applyAccentTheme(id: AccentTheme) {
+  if (typeof document === 'undefined') return
+  const preset = ACCENT_PRESETS.find(p => p.id === id) ?? ACCENT_PRESETS[0]
+  const rootStyle = document.documentElement.style
+  rootStyle.setProperty('--accent', preset.accent)
+  rootStyle.setProperty('--accent-hover', preset.hover)
+  rootStyle.setProperty('--accent-dim', preset.dim)
+  rootStyle.setProperty('--accent-soft', preset.soft)
+  rootStyle.setProperty('--accent-soft-hover', preset.softHover)
+  rootStyle.setProperty('--accent-border', preset.border)
+}
 
 export interface LANServerInfo {
   enabled: boolean
@@ -43,6 +120,9 @@ export interface LibraryFolder {
 export const useSettingsStore = defineStore('settings', () => {
   const savedLang = (localStorage.getItem('posluchac_lang') as Language) || 'ru'
   const language = ref<Language>(savedLang === 'en' ? 'en' : 'ru')
+  const savedAccent = localStorage.getItem(ACCENT_STORAGE_KEY)
+  const accent = ref<AccentTheme>(isValidAccent(savedAccent) ? savedAccent : 'amber')
+  applyAccentTheme(accent.value)
   const downloadDir = ref<string>('')
   const defaultDownloadDir = ref<string>('')
   const downloadLimitKBps = ref<number>(0)
@@ -62,6 +142,13 @@ export const useSettingsStore = defineStore('settings', () => {
   function setLanguage(lang: Language) {
     language.value = lang
     localStorage.setItem('posluchac_lang', lang)
+  }
+
+  function setAccent(next: AccentTheme) {
+    const valid = isValidAccent(next) ? next : 'amber'
+    accent.value = valid
+    localStorage.setItem(ACCENT_STORAGE_KEY, valid)
+    applyAccentTheme(valid)
   }
 
   async function loadDiscordRPC() {
@@ -260,6 +347,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   return {
     language,
+    accent,
     downloadDir,
     defaultDownloadDir,
     downloadLimitKBps,
@@ -269,6 +357,7 @@ export const useSettingsStore = defineStore('settings', () => {
     discordRPCEnabled,
     autoStartEnabled,
     setLanguage,
+    setAccent,
     loadDownloadDir,
     pickDownloadDir,
     applyDownloadDir,
