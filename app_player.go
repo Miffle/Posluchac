@@ -35,6 +35,15 @@ func (a *App) RestoreTrack(infoHash, filePath string, positionSec float64) error
 	return a.openAndLoadTrack(infoHash, filePath, true, positionSec)
 }
 
+// PrebufferTrack hints the torrent engine to pre-buffer the beginning of an upcoming track.
+// Safe to call when the engine is uninitialized or for local tracks (no-op).
+func (a *App) PrebufferTrack(infoHash, filePath string) {
+	if a == nil || a.engine == nil || infoHash == "" || infoHash == "local" || filePath == "" {
+		return
+	}
+	a.engine.PrebufferFile(infoHash, filePath)
+}
+
 func (a *App) openAndLoadTrack(infoHash, filePath string, paused bool, positionSec float64) error {
 	if a.player == nil {
 		return fmt.Errorf("audio player not initialized")

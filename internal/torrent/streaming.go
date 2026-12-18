@@ -280,6 +280,71 @@ func (e *Engine) OpenFileReader(infoHash, fileName string) (io.ReadSeekCloser, e
 	return r, nil
 }
 
+// prebufferBytes is the approximate prefix size prioritized for upcoming tracks.
+const prebufferBytes = int64(1024 * 1024) // 1 MiB
+
+// PrebufferFile prioritizes the first ~1 MiB of an upcoming track's pieces in a
+// non-blocking way without starving the currently playing track or spawning goroutines.
+func (e *Engine) PrebufferFile(infoHash, filePath string) {
+	if e == nil || infoHash == "" || filePath == "" {
+		return
+	}
+
+	e.mu.RLock()
+	t, isManaged := e.resolveTorrentByHashLocked(infoHash)
+	e.mu.RUnlock()
+
+	if t == nil {
+		return
+	}
+	info := t.Info()
+	if info == nil || info.PieceLength <= 0 {
+		return
+	}
+
+	targetFile := matchTorrentFile(t, filePath)
+	if targetFile == nil || targetFile.Length() <= 0 || targetFile.BytesCompleted() >= targetFile.Length() {
+		return
+	}
+
+	begin := targetFile.BeginPieceIndex()
+	end := targetFile.EndPieceIndex()
+	if end <= begin {
+		return
+	}
+
+	t.AllowDataDownload()
+	if !e.noUpload {
+		t.AllowDataUpload()
+	}
+
+	pieceLen := info.PieceLength
+	firstPieceAvail := pieceLen - (targetFile.Offset() % pieceLen)
+	if firstPieceAvail <= 0 {
+		firstPieceAvail = pieceLen
+	}
+
+	var covered int64
+	prioritized := 0
+	for i := begin; i < end && covered < prebufferBytes; i++ {
+		p := t.Piece(i)
+		if !p.State().Complete {
+			p.SetPriority(torrent.PiecePriorityReadahead)
+			prioritized++
+		}
+		if i == begin {
+			covered += firstPieceAvail
+		} else {
+			covered += pieceLen
+		}
+	}
+
+	if prioritized > 0 {
+		logger.Debug("torrent", "PrebufferFile: hash=%s file=%q prioritized=%d covered=%d managed=%v",
+			infoHash, targetFile.Path(), prioritized, covered, isManaged)
+	}
+}
+
 // ExportStreamedFile ensures a specific file from a torrent is completely downloaded
 // and exported (via hard link or atomic copy) to destDir.
 func (e *Engine) ExportStreamedFile(infoHash, fileName, destDir string, timeout time.Duration) (string, error) {

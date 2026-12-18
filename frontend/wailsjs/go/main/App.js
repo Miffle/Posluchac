@@ -278,6 +278,10 @@ export function PlayTrack(arg1, arg2) {
   return window['go']['main']['App']['PlayTrack'](arg1, arg2);
 }
 
+export function PrebufferTrack(arg1, arg2) {
+  return window['go']['main']['App']['PrebufferTrack'](arg1, arg2);
+}
+
 export function RegenerateLANPin() {
   return window['go']['main']['App']['RegenerateLANPin']();
 }

@@ -149,6 +149,8 @@ export function PauseTorrent(arg1:string):Promise<void>;
 
 export function PlayTrack(arg1:string,arg2:string):Promise<void>;
 
+export function PrebufferTrack(arg1:string,arg2:string):Promise<void>;
+
 export function RegenerateLANPin():Promise<lan.Info>;
 
 export function RemoveFromPlaylist(arg1:number,arg2:number):Promise<void>;
