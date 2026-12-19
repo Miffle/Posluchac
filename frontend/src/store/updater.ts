@@ -2,7 +2,17 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useI18n } from '../i18n'
 import { CheckForUpdates, ApplyUpdate, OpenExternalURL, GetAppVersion } from '../../wailsjs/go/main/App'
+import { EventsOn } from '../../wailsjs/runtime/runtime'
 import { updater } from '../../wailsjs/go/models'
+
+export interface UpdateProgress {
+  stage: 'probing' | 'downloading' | 'extracting' | 'applying'
+  source: string
+  downloaded: number
+  total: number
+  percent: number
+  speedBps: number
+}
 
 export const useUpdaterStore = defineStore('updater', () => {
   const { t } = useI18n()
@@ -10,11 +20,24 @@ export const useUpdaterStore = defineStore('updater', () => {
   const updateInfo = ref<updater.UpdateInfo | null>(null)
   const isChecking = ref(false)
   const isUpdating = ref(false)
+  const progress = ref<UpdateProgress | null>(null)
   const showModal = ref(false)
   const error = ref<string | null>(null)
   const statusMessage = ref<string | null>(null)
+  let progressSubscribed = false
+
+  function subscribeProgress() {
+    if (progressSubscribed) return
+    progressSubscribed = true
+    try {
+      EventsOn('updater:progress', (data: UpdateProgress) => {
+        progress.value = data
+      })
+    } catch { /* ignore outside Wails runtime */ }
+  }
 
   async function init() {
+    subscribeProgress()
     try {
       currentVersion.value = await GetAppVersion()
     } catch { /* ignore */ }
@@ -51,12 +74,22 @@ export const useUpdaterStore = defineStore('updater', () => {
 
   async function apply() {
     if (!updateInfo.value?.downloadUrl) return
+    subscribeProgress()
     isUpdating.value = true
+    progress.value = {
+      stage: 'probing',
+      source: 'GitHub',
+      downloaded: 0,
+      total: updateInfo.value.assetSize || 0,
+      percent: 0,
+      speedBps: 0,
+    }
     error.value = null
     try {
       await ApplyUpdate(updateInfo.value.downloadUrl)
     } catch (e: any) {
       isUpdating.value = false
+      progress.value = null
       error.value = t('updater.applyError', { err: e?.message || e })
     }
   }
@@ -72,6 +105,7 @@ export const useUpdaterStore = defineStore('updater', () => {
     updateInfo,
     isChecking,
     isUpdating,
+    progress,
     showModal,
     error,
     statusMessage,

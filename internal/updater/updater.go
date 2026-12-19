@@ -4,6 +4,7 @@ package updater
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,8 +12,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -20,7 +23,38 @@ import (
 const (
 	RepoOwner = "Miffle"
 	RepoName  = "Posluchac"
+
+	// Default download speed threshold below which alternative GitHub mirrors are probed.
+	slowSpeedThresholdBps = 512 * 1024 // 512 KB/s
+	probeMaxBytes         = 512 * 1024 // 512 KB
+	probeTimeout          = 5 * time.Second
+	progressInterval      = 120 * time.Millisecond
 )
+
+// DownloadMirror describes a direct or proxied source for GitHub Release assets.
+type DownloadMirror struct {
+	Name   string
+	Prefix string // Empty for direct GitHub URL; otherwise prepended to downloadURL.
+}
+
+// DefaultMirrors lists download sources for GitHub Releases assets.
+// Direct GitHub is always checked first; proxy mirrors are probed only if direct GitHub is slow or fails.
+var DefaultMirrors = []DownloadMirror{
+	{Name: "GitHub", Prefix: ""},
+	{Name: "ghproxy.io", Prefix: "https://ghproxy.io/"},
+	{Name: "ghfast.top", Prefix: "https://ghfast.top/"},
+	{Name: "gh-proxy.com", Prefix: "https://gh-proxy.com/"},
+}
+
+// DownloadProgress reports real-time update download/apply status to the UI.
+type DownloadProgress struct {
+	Stage      string  `json:"stage"`      // "probing" | "downloading" | "extracting" | "applying"
+	Source     string  `json:"source"`     // Active source/mirror name
+	Downloaded int64   `json:"downloaded"` // Bytes downloaded so far
+	Total      int64   `json:"total"`      // Total bytes expected (0 if unknown)
+	Percent    float64 `json:"percent"`    // 0..100
+	SpeedBps   float64 `json:"speedBps"`   // Current download speed in bytes/sec
+}
 
 // CurrentVersion is the semantic version reported by the app and updater.
 // It may be overridden at link time (e.g. for CI pre-release builds via -ldflags -X).
@@ -284,6 +318,12 @@ func parseVersion(v string) []int {
 
 // ApplyUpdate downloads the new executable (or extracts it from zip) and restarts the application on Windows.
 func ApplyUpdate(downloadURL string) error {
+	return ApplyUpdateWithProgress(downloadURL, nil)
+}
+
+// ApplyUpdateWithProgress downloads the new executable (checking mirror speeds if GitHub is slow),
+// reports progress via onProgress, and restarts the application on Windows.
+func ApplyUpdateWithProgress(downloadURL string, onProgress func(DownloadProgress)) error {
 	low := strings.ToLower(downloadURL)
 	isExe := strings.HasSuffix(low, ".exe")
 	isZip := strings.HasSuffix(low, ".zip")
@@ -300,56 +340,39 @@ func ApplyUpdate(downloadURL string) error {
 	currentExe = filepath.Clean(currentExe)
 
 	tempDir := os.TempDir()
+	cleanupStaleTempFiles(tempDir)
 	tempExe := filepath.Join(tempDir, fmt.Sprintf("Posluchac-update-%d.exe", time.Now().UnixNano()))
 
-	// Download asset
-	req, err := http.NewRequest(http.MethodGet, downloadURL, nil)
-	if err != nil {
-		return fmt.Errorf("создание запроса: %w", err)
-	}
-	req.Header.Set("User-Agent", "Posluchac/"+CurrentVersion)
-
-	client := &http.Client{}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("скачивание обновления: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("сервер вернул статус %d при скачивании", resp.StatusCode)
+	emit := func(p DownloadProgress) {
+		if onProgress != nil {
+			onProgress(p)
+		}
 	}
 
+	emit(DownloadProgress{Stage: "probing", Source: "GitHub"})
+	candidates := selectOrderedSources(downloadURL, DefaultMirrors, slowSpeedThresholdBps, probeMaxBytes, probeTimeout)
+
+	var downloadedPath string
 	if isZip {
 		tempZip := filepath.Join(tempDir, fmt.Sprintf("Posluchac-update-%d.zip", time.Now().UnixNano()))
-		zipFile, err := os.Create(tempZip)
-		if err != nil {
-			return fmt.Errorf("создание временного zip-файла: %w", err)
+		if _, err := downloadWithFallback(candidates, tempZip, false, emit); err != nil {
+			return err
 		}
-		if _, err := io.Copy(zipFile, resp.Body); err != nil {
-			zipFile.Close()
-			_ = os.Remove(tempZip)
-			return fmt.Errorf("сохранение архива обновления: %w", err)
-		}
-		zipFile.Close()
-
+		emit(DownloadProgress{Stage: "extracting", Percent: 100})
 		err = extractExeFromZip(tempZip, tempExe)
 		_ = os.Remove(tempZip)
 		if err != nil {
 			return err
 		}
+		downloadedPath = tempExe
 	} else {
-		out, err := os.Create(tempExe)
-		if err != nil {
-			return fmt.Errorf("создание временного exe: %w", err)
+		if _, err := downloadWithFallback(candidates, tempExe, true, emit); err != nil {
+			return err
 		}
-		if _, err := io.Copy(out, resp.Body); err != nil {
-			out.Close()
-			_ = os.Remove(tempExe)
-			return fmt.Errorf("сохранение исполняемого файла: %w", err)
-		}
-		out.Close()
+		downloadedPath = tempExe
 	}
+
+	emit(DownloadProgress{Stage: "applying", Percent: 100})
 
 	// Create batch updater script
 	currentPID := os.Getpid()
@@ -359,7 +382,7 @@ func ApplyUpdate(downloadURL string) error {
 
 	replacer := strings.NewReplacer(
 		"{{PID}}", strconv.Itoa(currentPID),
-		"{{TEMP_EXE}}", tempExe,
+		"{{TEMP_EXE}}", downloadedPath,
 		"{{TARGET_EXE}}", currentExe,
 		"{{TARGET_DIR}}", targetDir,
 		"{{LOG_FILE}}", logPath,
@@ -420,6 +443,289 @@ del /f /q "%~f0"
 	}()
 
 	return nil
+}
+
+type sourceCandidate struct {
+	name     string
+	url      string
+	speedBps float64
+	ok       bool
+}
+
+func buildMirrorURL(mirror DownloadMirror, downloadURL string) string {
+	if mirror.Prefix == "" {
+		return downloadURL
+	}
+	return mirror.Prefix + downloadURL
+}
+
+// probeMirrorSpeed downloads up to maxBytes from url (using Range when supported)
+// and returns the measured throughput in bytes/sec.
+func probeMirrorSpeed(url string, maxBytes int64, timeout time.Duration) (float64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("User-Agent", "Posluchac/"+CurrentVersion)
+	if maxBytes > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", maxBytes-1))
+	}
+
+	start := time.Now()
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return 0, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+
+	limited := io.LimitReader(resp.Body, maxBytes)
+	buf := make([]byte, 32*1024)
+	var readTotal int64
+	for {
+		n, rErr := limited.Read(buf)
+		if n > 0 {
+			readTotal += int64(n)
+		}
+		if rErr == io.EOF {
+			break
+		}
+		if rErr != nil {
+			// If we already read some bytes before timeout, compute partial speed.
+			if readTotal > 0 {
+				break
+			}
+			return 0, rErr
+		}
+	}
+	if readTotal == 0 {
+		return 0, fmt.Errorf("empty response")
+	}
+
+	elapsed := time.Since(start).Seconds()
+	if elapsed <= 0 {
+		elapsed = 0.001
+	}
+	return float64(readTotal) / elapsed, nil
+}
+
+// selectOrderedSources probes the first mirror (direct GitHub). If it is fast enough
+// (>= thresholdBps), it returns all mirrors in default order with direct GitHub first.
+// Otherwise, it probes all remaining mirrors in parallel and orders reachable sources fastest-first.
+func selectOrderedSources(downloadURL string, mirrors []DownloadMirror, thresholdBps float64, maxBytes int64, timeout time.Duration) []sourceCandidate {
+	if len(mirrors) == 0 {
+		return nil
+	}
+
+	results := make([]sourceCandidate, len(mirrors))
+	for i, m := range mirrors {
+		results[i] = sourceCandidate{
+			name: m.Name,
+			url:  buildMirrorURL(m, downloadURL),
+		}
+	}
+
+	// Fast path: probe direct GitHub first.
+	if speed, err := probeMirrorSpeed(results[0].url, maxBytes, timeout); err == nil {
+		results[0].speedBps = speed
+		results[0].ok = true
+		if speed >= thresholdBps {
+			return results
+		}
+	}
+
+	// Direct GitHub is slow or failed — probe alternative mirrors in parallel.
+	var wg sync.WaitGroup
+	for i := 1; i < len(results); i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			if speed, err := probeMirrorSpeed(results[idx].url, maxBytes, timeout); err == nil {
+				results[idx].speedBps = speed
+				results[idx].ok = true
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	sort.SliceStable(results, func(i, j int) bool {
+		if results[i].ok != results[j].ok {
+			return results[i].ok
+		}
+		if results[i].ok && results[j].ok {
+			return results[i].speedBps > results[j].speedBps
+		}
+		return i < j
+	})
+
+	return results
+}
+
+func downloadWithFallback(candidates []sourceCandidate, destPath string, expectExe bool, emit func(DownloadProgress)) (string, error) {
+	if len(candidates) == 0 {
+		return "", fmt.Errorf("нет доступных источников загрузки")
+	}
+
+	var lastErr error
+	for _, c := range candidates {
+		err := downloadFileWithProgress(c.name, c.url, destPath, expectExe, emit)
+		if err == nil {
+			return c.name, nil
+		}
+		lastErr = fmt.Errorf("%s: %w", c.name, err)
+		_ = os.Remove(destPath)
+	}
+	return "", fmt.Errorf("скачивание обновления не удалось: %w", lastErr)
+}
+
+func downloadFileWithProgress(sourceName, url, destPath string, expectExe bool, emit func(DownloadProgress)) error {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return fmt.Errorf("создание запроса: %w", err)
+	}
+	req.Header.Set("User-Agent", "Posluchac/"+CurrentVersion)
+
+	client := &http.Client{}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("скачивание обновления: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("сервер вернул статус %d при скачивании", resp.StatusCode)
+	}
+
+	total := resp.ContentLength
+	if total < 0 {
+		total = 0
+	}
+
+	out, err := os.Create(destPath)
+	if err != nil {
+		return fmt.Errorf("создание временного файла: %w", err)
+	}
+
+	start := time.Now()
+	lastEmit := time.Time{}
+	buf := make([]byte, 32*1024)
+	var downloaded int64
+
+	report := func(force bool) {
+		now := time.Now()
+		if !force && now.Sub(lastEmit) < progressInterval {
+			return
+		}
+		lastEmit = now
+		elapsed := now.Sub(start).Seconds()
+		speed := 0.0
+		if elapsed > 0 {
+			speed = float64(downloaded) / elapsed
+		}
+		percent := 0.0
+		if total > 0 {
+			percent = float64(downloaded) / float64(total) * 100
+			if percent > 100 {
+				percent = 100
+			}
+		}
+		emit(DownloadProgress{
+			Stage:      "downloading",
+			Source:     sourceName,
+			Downloaded: downloaded,
+			Total:      total,
+			Percent:    percent,
+			SpeedBps:   speed,
+		})
+	}
+
+	report(true)
+
+	for {
+		n, rErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, wErr := out.Write(buf[:n]); wErr != nil {
+				out.Close()
+				return fmt.Errorf("запись файла: %w", wErr)
+			}
+			downloaded += int64(n)
+			report(false)
+		}
+		if rErr == io.EOF {
+			break
+		}
+		if rErr != nil {
+			out.Close()
+			return fmt.Errorf("чтение потока: %w", rErr)
+		}
+	}
+
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("закрытие файла: %w", err)
+	}
+
+	if downloaded == 0 {
+		return fmt.Errorf("получен пустой файл")
+	}
+
+	if total > 0 && downloaded < total {
+		return fmt.Errorf("файл скачан не полностью (%d из %d байт)", downloaded, total)
+	}
+
+	if expectExe && !hasPESignature(destPath) {
+		return fmt.Errorf("получен некорректный исполняемый файл")
+	}
+
+	if !expectExe {
+		zr, err := zip.OpenReader(destPath)
+		if err != nil {
+			return fmt.Errorf("получен некорректный zip-архив: %w", err)
+		}
+		_ = zr.Close()
+	}
+
+	report(true)
+	return nil
+}
+
+// hasPESignature verifies that the downloaded file starts with the Windows PE "MZ" magic bytes.
+// This protects against proxy mirrors returning an HTML error page with HTTP 200.
+func hasPESignature(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var magic [2]byte
+	if _, err := io.ReadFull(f, magic[:]); err != nil {
+		return false
+	}
+	return magic[0] == 'M' && magic[1] == 'Z'
+}
+
+// cleanupStaleTempFiles removes leftover temporary updater files from previous interrupted attempts.
+func cleanupStaleTempFiles(tempDir string) {
+	patterns := []string{
+		"Posluchac-update-*.exe",
+		"Posluchac-update-*.zip",
+		"update-posluchac-*.bat",
+	}
+	for _, pat := range patterns {
+		matches, err := filepath.Glob(filepath.Join(tempDir, pat))
+		if err != nil {
+			continue
+		}
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
+	}
 }
 
 // extractExeFromZip extracts Posluchac.exe (or first .exe found) from a zip archive.

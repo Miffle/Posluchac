@@ -224,7 +224,11 @@ func (a *App) CheckForUpdates() (*updater.UpdateInfo, error) {
 
 // ApplyUpdate downloads the new version executable and restarts Posluchac.
 func (a *App) ApplyUpdate(downloadURL string) error {
-	return updater.ApplyUpdate(downloadURL)
+	return updater.ApplyUpdateWithProgress(downloadURL, func(p updater.DownloadProgress) {
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "updater:progress", p)
+		}
+	})
 }
 
 // OpenExternalURL opens a URL in the user's default browser.

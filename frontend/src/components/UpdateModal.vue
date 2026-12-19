@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { computed } from 'vue'
 import { ArrowUpCircle, ArrowRight, X, AlertTriangle, Globe, RefreshCw } from 'lucide-vue-next'
 import { useUpdaterStore } from '../store/updater'
 import { useI18n } from '../i18n'
@@ -11,6 +12,37 @@ function formatSize(bytes: number): string {
   const mb = bytes / (1024 * 1024)
   return `${mb.toFixed(1)} MB`
 }
+
+function formatSpeed(bps: number): string {
+  if (!bps || bps <= 0) return ''
+  if (bps >= 1024 * 1024) {
+    return `${(bps / (1024 * 1024)).toFixed(2)} MB/s`
+  }
+  return `${Math.round(bps / 1024)} KB/s`
+}
+
+const isIndeterminate = computed(() => {
+  const p = updater.progress
+  if (!p) return true
+  if (p.stage === 'probing' || p.stage === 'extracting' || p.stage === 'applying') return true
+  return p.total <= 0
+})
+
+const progressPercent = computed(() => {
+  const p = updater.progress
+  if (!p || p.total <= 0) return 0
+  return Math.min(100, Math.max(0, Math.round(p.percent)))
+})
+
+const stageLabel = computed(() => {
+  const p = updater.progress
+  if (!p) return t('updater.downloadingAndRestart')
+  if (p.stage === 'probing') return t('updater.stageProbing')
+  if (p.stage === 'downloading') return t('updater.stageDownloading', { source: p.source || 'GitHub' })
+  if (p.stage === 'extracting') return t('updater.stageExtracting')
+  if (p.stage === 'applying') return t('updater.stageApplying')
+  return t('updater.downloadingAndRestart')
+})
 </script>
 
 <template>
@@ -47,8 +79,29 @@ function formatSize(bytes: number): string {
         </div>
 
         <div class="updating-progress" v-if="updater.isUpdating">
-          <div class="spinner"></div>
-          <p style="white-space: pre-line;">{{ t('updater.downloadingAndRestart') }}</p>
+          <div class="progress-header">
+            <div class="progress-title-row">
+              <div class="spinner"></div>
+              <span class="progress-stage">{{ stageLabel }}</span>
+            </div>
+            <span class="progress-pct" v-if="!isIndeterminate">{{ progressPercent }}%</span>
+          </div>
+
+          <div class="progress-track">
+            <div
+              class="progress-fill"
+              :class="{ indeterminate: isIndeterminate }"
+              :style="isIndeterminate ? undefined : { width: `${progressPercent}%` }"
+            ></div>
+          </div>
+
+          <div class="progress-meta" v-if="updater.progress?.stage === 'downloading'">
+            <span>
+              {{ formatSize(updater.progress.downloaded) }}
+              <template v-if="updater.progress.total > 0"> / {{ formatSize(updater.progress.total) }}</template>
+            </span>
+            <span v-if="updater.progress.speedBps > 0" class="progress-speed">{{ formatSpeed(updater.progress.speedBps) }}</span>
+          </div>
         </div>
 
         <div class="alert-error" v-if="updater.error">
@@ -225,24 +278,88 @@ function formatSize(bytes: number): string {
 
 .updating-progress {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  flex-direction: column;
+  gap: 10px;
   background: var(--surface);
   padding: 14px 16px;
   border-radius: 8px;
   border: 1px solid var(--accent);
 }
 
-.updating-progress p {
+.progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.progress-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.progress-stage {
   font-size: 13px;
-  line-height: 1.4;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress-pct {
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.progress-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 999px;
+  overflow: hidden;
+  position: relative;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.15s ease-out;
+}
+
+.progress-fill.indeterminate {
+  width: 35%;
+  animation: progress-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text2);
+  font-family: var(--font-mono);
+}
+
+.progress-speed {
   color: var(--text);
 }
 
 .spinner {
-  width: 22px;
-  height: 22px;
-  border: 3px solid rgba(255, 255, 255, 0.2);
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
   border-top-color: var(--accent);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
